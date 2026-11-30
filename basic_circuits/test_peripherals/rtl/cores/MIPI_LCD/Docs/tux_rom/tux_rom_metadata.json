@@ -1,0 +1,19 @@
+{
+  "width": 144,
+  "height": 144,
+  "format": "RGB565",
+  "repeat_x": 5,
+  "repeat_y": 5,
+  "image_width": 121,
+  "image_height": 144,
+  "image_position": [
+    11,
+    0
+  ],
+  "bytes": 41472,
+  "estimated_bsram_blocks_1024x16": 21,
+  "device_bsram_blocks": 46,
+  "source_sha256": "2dadf33e5c9faee018ede1e33981e544f6831548e206b73bd9d327ab7b5492ba",
+  "hex_sha256": "a01d7e86085cf2e0afb8eb75593bcfd501f42a54aefbad75fe18d412fbc99107",
+  "preview_is": "Expected image from ROM, NOT reconstructed from RTL outputs"
+}

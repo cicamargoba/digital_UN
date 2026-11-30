@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPGBC — Animación de arquitectura MIPI</title>
+<style>
+body{margin:0;background:#fff;color:#243440;font:16px Arial,sans-serif}
+main{max-width:1200px;margin:24px auto;padding:0 20px}
+h1{font-size:24px}video{display:block;width:100%;background:#f3f5f6;border:1px solid #aeb9c0}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+button,select{padding:8px;border:1px solid #798b98;background:#f2f5f7;color:#243440;font:inherit}
+a{color:#245579}p{line-height:1.5}
+</style>
+</head>
+<body><main>
+<h1>FPGBC — ROM interna y flujo MIPI</h1>
+<p>Arquitectura implementada en <code>../rtl/</code>: ROM interna BSRAM de 144×144 RGB565, repetición 5×5 y salida 720×720 RGB888. El barrido es didáctico; la imagen y las ondas enlazadas proceden de la simulación del TOP completo.</p>
+<iframe title="Animación del recorrido de píxeles" src="FPGBC_ROM_ANIMACION.html" style="width:100%;height:2200px;border:1px solid #aeb9c0"></iframe>
+<details><summary>MP4 original de referencia</summary>
+<video id="animation" controls preload="metadata" playsinline>
+<source src="FPGBC_ANIMACION.mp4" type="video/mp4">
+Tu navegador no puede reproducir este video. <a href="FPGBC_ANIMACION.mp4">Abrir MP4</a>.
+</video>
+<div class="controls">
+<button id="restart" type="button">Volver al inicio</button>
+<label>Velocidad <select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label>
+<label><input id="repeat" type="checkbox"> Repetir</label>
+<span id="time" aria-live="off">0,0 / 44,0 s</span>
+</div>
+<p>MP4 original: 44 segundos, 1920 × 1080. Conservado como referencia histórica; la nueva visualización HTML está arriba.</p></details>
+<p><a href="FPGBC_FLUJOS.pdf">Diagramas de flujo</a> · <a href="FPGBC_ARQUITECTURA_EXPANDIDA.pdf">Arquitectura expandida</a></p>
+<p id="error" role="alert" hidden>No se pudo cargar el video. Comprueba que FPGBC_ANIMACION.mp4 esté junto a este HTML.</p>
+</main>
+<script>
+const video=document.getElementById('animation');
+document.getElementById('restart').addEventListener('click',()=>{video.currentTime=0;});
+document.getElementById('speed').addEventListener('change',e=>{video.playbackRate=Number(e.target.value);});
+document.getElementById('repeat').addEventListener('change',e=>{video.loop=e.target.checked;});
+function update(){document.getElementById('time').textContent=`${video.currentTime.toFixed(1)} / ${Number.isFinite(video.duration)?video.duration.toFixed(1):'—'} s`;}
+video.addEventListener('timeupdate',update);video.addEventListener('loadedmetadata',update);
+video.addEventListener('error',()=>{document.getElementById('error').hidden=false;});
+video.querySelector('source').addEventListener('error',()=>{document.getElementById('error').hidden=false;});
+</script>
+</body></html>
