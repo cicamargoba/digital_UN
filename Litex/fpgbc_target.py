@@ -11,11 +11,12 @@ from litex.soc.cores.gpio import GPIOIn
 
 from board import fpgbc_plat
 from mult import mult_32
+from rtl.fpgbc_mipi import FPGBCMIPI
 
 # CRG ----------------------------------------------------------------------------------------------
 
 class _CRG(LiteXModule):
-    def __init__(self, platform, sys_clk_freq, with_hdmi=False):
+    def __init__(self, platform, sys_clk_freq, *, with_mipi_lcd=False):
         self.rst      = Signal()
         self.cd_sys   = ClockDomain()
         self.cd_por   = ClockDomain()
@@ -24,6 +25,18 @@ class _CRG(LiteXModule):
 
 
         rst_n = platform.request("reset_n")
+        self.clk40 = clk40
+        self.rst_n = rst_n
+
+        if with_mipi_lcd:
+            # The MIPI synthesis flow merges these with the identical IBUFs inside fpgbc.
+            # No internal logic may use the unbuffered shared pins.
+            clk40 = Signal()
+            rst_n = Signal()
+            self.specials += [
+                Instance("IBUF", i_I=self.clk40, o_O=clk40),
+                Instance("IBUF", i_I=self.rst_n, o_O=rst_n),
+            ]
 
         # PLL
         self.pll = pll = GW2APLL(devicename=platform.devicename, device=platform.device)
@@ -38,18 +51,25 @@ class BaseSoC(SoCCore):
         with_rgb_led         = False,
         with_buttons         = True,
         with_spi_flash       = False,
+        with_mipi_lcd        = False,
         **kwargs):
-        platform = fpgbc_plat.Platform(toolchain="apicula")
+        if with_mipi_lcd and toolchain != "apicula":
+            raise ValueError("The FPGBC MIPI integration requires the Apicula toolchain.")
+        platform = fpgbc_plat.Platform(toolchain=toolchain)
+        if with_mipi_lcd:
+            platform.name = "fpgbc_mipi"
 
        # CRG --------------------------------------------------------------------------------------
-        self.crg = _CRG(platform, sys_clk_freq)
+        self.crg = _CRG(platform, sys_clk_freq, with_mipi_lcd=with_mipi_lcd)
 
         # SoCCore ----------------------------------------------------------------------------------
+        kwargs.setdefault("integrated_main_ram_size", 0x8000)
         SoCCore.__init__(self, platform, sys_clk_freq,
             ident                     = "LiteX SoC on FPGBC",
-            integrated_main_ram_size  = 0x8000,
             **kwargs)
 
+        if with_mipi_lcd:
+            self.mipi_lcd = FPGBCMIPI(platform, self.crg.clk40, self.crg.rst_n)
 
         #MULTIPLIER
         self.csr.add("mult0")
@@ -64,6 +84,13 @@ class BaseSoC(SoCCore):
 
         # Buttons ----------------------------------------------------------------------------------
 
+    def build(self, *args, **kwargs):
+        if hasattr(self, "mipi_lcd"):
+            self.mipi_lcd.prepare_build(self.platform.toolchain,
+                kwargs.get("build_dir", "build"), self.sys_clk_freq)
+            kwargs["timingstrict"] = True
+        return super().build(*args, **kwargs)
+
 # Build --------------------------------------------------------------------------------------------
 
 def main():
@@ -72,9 +99,12 @@ def main():
     parser.add_target_argument("--flash",          action="store_true",      help="Flash bitstream.")
     parser.add_target_argument("--sys-clk-freq",   default=48e6, type=float, help="System clock frequency.")
     parser.add_target_argument("--with-spi-flash", action="store_true",      help="Enable memory-mapped SPI flash.")
+    parser.add_target_argument("--with-mipi-lcd", action="store_true", help="Enable the ROM-backed MIPI LCD.")
     parser.set_defaults(
+        toolchain = "apicula",
         cpu_type = "femtorv",
         cpu_variant = "quark",
+        integrated_main_ram_size = 0x8000,
     )
     args = parser.parse_args()
 
@@ -82,6 +112,7 @@ def main():
         toolchain            = args.toolchain,
         sys_clk_freq         = args.sys_clk_freq,
         with_spi_flash       = args.with_spi_flash,
+        with_mipi_lcd        = args.with_mipi_lcd,
         **parser.soc_argdict
     )
 
@@ -108,4 +139,5 @@ if __name__ == "__main__":
             ident                    = "LiteX CPU Test SoC", ident_version=True,
             integrated_rom_size      = 0x9000#,
             #integrated_rom_init      = "./NO_bios_firmware_stream/firmware.bin"
+--no-compile-software   sin bios
 '''
