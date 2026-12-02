@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPGBC · Del arranque LCD a los bits de imagen</title>
+<style>
+:root{color-scheme:light;--ink:#162d3c;--muted:#435b69;--line:#a9bdc8;--wash:#edf3f5;--paper:#fff;--active:#215d53;--r:#8a293a;--g:#20634b;--b:#254f82}
+*{box-sizing:border-box} body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.48 system-ui,sans-serif} main{max-width:1280px;margin:auto;padding:24px 24px 36px}
+h1,h2,h3,p{margin:0} h1{font-size:clamp(1.75rem,4vw,2.5rem);line-height:1.15} h2{font-size:1.35rem} h3{font-size:1rem} p{margin-top:.45rem}.muted,small,figcaption{color:var(--muted)} .eyebrow{font-size:.78rem;letter-spacing:.13em;font-weight:800;text-transform:uppercase;color:var(--active);margin-bottom:.45rem}
+button,select{font:inherit;color:inherit;background:white;border:1px solid #77909f;padding:.38rem .65rem;min-height:37px;cursor:pointer} button:disabled{opacity:.42;cursor:default} button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #466b95;outline-offset:2px} button[aria-current=true],#play{background:var(--active);border-color:var(--active);color:white} button[aria-current=true]{font-weight:700} code,.mono{font-family:ui-monospace,monospace} label{display:inline-flex;align-items:center;gap:.45rem;flex-wrap:wrap} .controls,.stages,.inline{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap} .controls{margin:16px 0 8px}.stages{margin:10px 0} .stages button{flex:1 1 auto;white-space:nowrap} #counter{margin-inline-start:auto;font-size:.9rem;font-weight:700} progress{width:100%;height:.4rem;display:block;accent-color:var(--active)}
+.panel{background:var(--paper);border:1px solid var(--line);margin:10px 0;padding:14px 16px}.intro{border-left:5px solid var(--active)} #stage-text{max-width:95ch} figure{margin:0} .drawing{overflow:auto} svg.arch{display:block;width:100%;min-width:725px;height:auto}.arch text{font-family:system-ui,sans-serif;fill:var(--ink)} .arch .outline{fill:#fff;stroke:#6e8797;stroke-width:1.25}.arch .inner{fill:#edf3f5;stroke:#b0c1cc}.arch .block.active .outline{fill:#e0eee9;stroke:var(--active);stroke-width:2.1}.arch .wire{fill:none;stroke:#597283;stroke-width:2;marker-end:url(#arrow)}.arch .wire.active{stroke:var(--active);stroke-width:3.5;marker-end:url(#arrow-active)} .diagram-head{display:flex;justify-content:space-between;gap:1rem;align-items:center;margin-bottom:2px} figcaption{border-top:1px solid #d7e1e7;padding-top:7px;font-size:.88rem} .wide .arch{min-width:1450px}
+#details{min-height:176px} [hidden]{display:none!important} .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:4px;margin:10px 0}.tile{border:1px solid #88a0af;padding:5px 2px;text-align:center;background:#f2f6f8;font: .86rem/1.35 ui-monospace,monospace}.tile.now{outline:2px solid var(--active);outline-offset:-2px;background:#deeee8;font-weight:700}.tile span{display:block}.bitgrid{grid-template-columns:repeat(8,minmax(26px,1fr))} .swatch{height:19px;border:1px solid #8797a3;margin:3px 6px}.pixels .tile{min-width:0}.samples{overflow:auto}.pixels{min-width:480px} .packet{display:flex;gap:4px;flex-wrap:wrap;margin:.6rem 0}.packet button,.packet span{padding:.25rem .4rem;border:1px solid var(--line);font-family:ui-monospace,monospace;min-height:0}.packet span{background:#eff4f6}.packet .escape{border-color:#366b60}.packet .opcode{border-bottom:3px solid #8a293a}.words{width:100%;border-collapse:collapse;margin:10px 0 0;font-variant-numeric:tabular-nums}.words th,.words td{text-align:left;border:1px solid #c7d4db;padding:5px 8px}.words th{background:#edf3f5}.words tr.now td{background:#e0eee9}.r{color:var(--r)}.g{color:var(--g)}.b{color:var(--b)} .scope{overflow:auto;margin:.5rem 0}.scope svg{width:100%;min-width:430px;height:auto;display:block}.scope text{font:12px ui-monospace,monospace;fill:var(--ink)} .scope .lane{stroke:var(--active);fill:none;stroke-width:2} .scope .invert{stroke:#557d9b}.scope .cursor{fill:#dfeee8} .scope .grid{stroke:#c2d0d7}.scope .axis{stroke:#829aa7} .meta{font-size:.88rem;margin:.5rem 0;color:var(--muted)} .source{font-size:.86rem} summary{cursor:pointer;font-weight:700} a{color:#194e72} .callout{background:#edf3f5;border-left:3px solid #708e9e;padding:.45rem .6rem;margin-top:.65rem}
+@media(max-width:600px){main{padding:14px 10px 26px}.panel{padding:10px}.stages button{flex:1 1 42%} #counter{margin-inline-start:0}.words th,.words td{padding:4px;font-size:.85rem}}
+.arch #lcd .screen{fill:#c2cdd3;stroke:#66818f}.arch #lcd.lit .screen{fill:#f1f4f2;stroke:#759487}.arch #lcd .led{fill:#758d9a}.arch #lcd.lit .led{fill:#3a705e}.arch #lcd .pixel{stroke:#8096a2;stroke-width:1}.arch #lcd .pixel.selected{stroke:#244c6e;stroke-width:2}.arch #lcd .mode{font-weight:700}.arch #lcd-preview{image-rendering:pixelated}
+.signal-key{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:6px;margin-top:8px}.signal-key>div{border:1px solid var(--line);padding:6px 9px}.signal-key strong{color:var(--active)}.arch .pin-key{font-size:10px;font-weight:800;fill:var(--active)}.capture{margin:12px 0;border-left:4px solid #215d53;padding-left:10px}.capture .scope svg{min-width:690px}.scope .divider{stroke:#597283;stroke-dasharray:4 3}.scope .p{stroke:#215d53}.scope .n{stroke:#254f82}.scope .pn{stroke:#844053}.scope .byte-zone{fill:#edf3f5}.scope .lp-cursor{fill:#dcece5}
+.lp-zoom{border-top:2px solid var(--line);margin-top:9px;padding-top:9px}.lp-zoom svg{min-width:860px;margin-top:8px}.lp-zoom .pin-key{font-size:13px}.lp-zoom .value{font:12px ui-monospace,monospace}.lp-zoom .value.strong{font-weight:700}.lp-zoom .outline{stroke-width:1.25}.lp-zoom .enclosure{fill:#f7f9fa;stroke:#718b9b}.lp-zoom .lp-enclosure{fill:#f0f5f4;stroke:#4a7468}.lp-zoom .signal-key{font-size:.86rem;color:var(--muted)}
+.lp-zoom .wire{stroke:#758794;stroke-width:1.6;vector-effect:non-scaling-stroke;marker-end:url(#lp-head)}.lp-zoom .wire.control{stroke-dasharray:5 3}.lp-zoom .wire.data{stroke-width:2.5}.lp-zoom .wire.active{stroke:var(--tone,#375a78);stroke-width:3;marker-end:url(#lp-head)}
+.lp-zoom .amber,#top-arch #init.active{--tone:#8b5d17;--tint:#faebca}.lp-zoom .blue,#top-arch #phy.active{--tone:#2b5b85;--tint:#dfedf9}.lp-zoom .violet,#top-arch #tx.active{--tone:#684487;--tint:#efe4f8}.lp-zoom .rose{--tone:#963d53;--tint:#f8e4ea}.lp-zoom .teal,#top-arch #video.active{--tone:#246b69;--tint:#dcedea}.lp-zoom .slate{--tone:#4f566e;--tint:#e7e9f0}
+.lp-zoom .block.active .outline,#top-arch .block.active .outline{stroke:var(--tone,#486779);fill:var(--tint,#e4edf1);stroke-width:2.2}.lp-zoom .band{font-size:11px;font-weight:800;letter-spacing:.08em;fill:#4a6372}.lp-zoom .region{fill:#fff;stroke:#cbd8df}.lp-zoom .value{font-size:12.5px}.tempo{font-size:.87rem;color:#354f61}.pixel.loaded{stroke:#506b7a}.pixel.latest{stroke:#254f82;stroke-width:2.4}#pixel-count{font-weight:700;color:#254f82}.scope .cursor{fill:#deebfa}
+.lcd-lp{--line-tone:#75488d;--line-fill:#f2e9f8}.lcd-hs{--line-tone:#235c8a;--line-fill:#e5eff8}.lcd-clock{--line-tone:#815813;--line-fill:#f9efd9}.lcd-board{--line-tone:#246b69;--line-fill:#e2f0ec}.lcd-reset{--line-tone:#963d53;--line-fill:#f8e8ec}
+#top-arch{min-width:890px}.wide #top-arch{min-width:1450px}#top-arch .lcd-wire{stroke:#879ba8;stroke-width:1.45;marker-end:url(#lcd-head);vector-effect:non-scaling-stroke}#top-arch .lcd-wire.active{stroke:var(--line-tone);stroke-width:2.9}#lcd-wire-labels text{font:700 12px ui-monospace,monospace;fill:var(--line-tone)}.lcd-token{fill:var(--line-tone);stroke:white;stroke-width:1.6}.lcd-signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(188px,1fr));gap:4px;margin:6px 0}.lcd-sig{border:1px solid #bdccd4;padding:4px 7px;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.lcd-sig output{margin-left:auto;font-size:.83rem;color:var(--muted)}.lcd-sig.active{border-color:var(--line-tone);background:var(--line-fill)}.lcd-sig.active output{color:var(--line-tone);font-weight:700}#lcd-event{font-size:12px;font-weight:700;fill:#235c8a}#lcd.rx .screen{stroke:#235c8a;stroke-width:2}#lcd.rx-lp .screen{stroke:#75488d;stroke-width:2}
+</style>
+</head>
+<body><main>
+<header><div class="eyebrow">FPGBC · LiteX · Gowin GW2AR-18</div><h1>Del arranque del LCD a los bits de imagen</h1><p class="muted">MIPI DSI: inicialización LPDT en D0 y vídeo RGB888 por D0/D1.</p></header>
+<div class="controls" aria-label="Reproducción">
+  <button id="play" type="button">Reproducir</button><button id="prev" type="button">Anterior</button><button id="next" type="button">Siguiente</button><button id="reset" type="button">Reiniciar</button><span id="counter"></span>
+</div>
+<progress id="progress" max="1" value="0" aria-label="Progreso de la animación"></progress>
+<nav id="stages" class="stages" aria-label="Etapas"></nav>
+<section class="panel intro" aria-live="polite"><h2 id="stage-title"></h2><p id="stage-text"></p></section>
+<figure class="panel" id="diagram">
+ <div class="diagram-head"><h3>Flujo de señales en el SoC</h3><button id="zoom" type="button" aria-pressed="false">Ampliar</button></div>
+ <div class="drawing"><svg id="top-arch" class="arch" viewBox="0 0 1330 306" role="img" aria-labelledby="arch-title"><title id="arch-title">Control de placa, secuenciador y fuente de imagen conectados al transmisor, al PHY y al LCD</title>
+  <defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#597283"/></marker><marker id="arrow-active" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#215d53"/></marker><marker id="lcd-head" viewBox="0 0 10 10" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker><clipPath id="lcd-frame-clip"><rect id="lcd-scan" x="939" y="107" width="127" height="0"/></clipPath></defs>
+  <path id="w-panel" class="wire lcd-wire lcd-reset" d="M204 33H224V14H1032V88H1080"/><path id="w-bl-en" class="wire lcd-wire lcd-board" d="M204 42H240V28H1005V96H1080"/><path id="w-bl-pwm" class="wire lcd-wire lcd-board" d="M204 49H256V42H978V104H1080"/><path id="w-ctrl-phy" class="wire" d="M204 56H599V90H635"/><path id="w-grant" class="wire" d="M204 74H265V95"/>
+  <path id="w-req-from" class="wire" d="M204 111H246"/><path id="w-init" class="wire" d="M284 111H330"/><path id="w-ready-from" class="wire" d="M330 137H284"/><path id="w-ack" class="wire" d="M246 137H204"/><path id="w-done" class="wire" d="M118 152V159"/>
+  <g id="init-gate" class="block"><rect class="outline" x="246" y="95" width="38" height="51"/><rect class="inner" x="251" y="103" width="28" height="17"/><rect class="inner" x="251" y="128" width="28" height="13"/><text x="265" y="116" text-anchor="middle" font-size="11">&amp;</text><text x="265" y="139" text-anchor="middle" font-size="11">&amp;</text></g>
+  <g id="pin-keys" hidden><text class="pin-key" x="270" y="85">①</text><text class="pin-key" x="302" y="105">②</text><text class="pin-key" x="216" y="132">③</text></g>
+  <path id="w-video" class="wire" d="M204 186H273V156H330"/><path id="w-read" class="wire" d="M330 175H298V206H204"/>
+  <path id="w-lp" class="wire" d="M540 103H635"/><path id="w-hs" class="wire" d="M540 148H635"/>
+  <path id="w-lp-d0" class="wire lcd-wire lcd-lp" d="M850 117H1080"/><path id="w-lp-d1" class="wire lcd-wire lcd-lp" d="M850 138H1080"/><path id="w-lp-clk" class="wire lcd-wire lcd-clock" d="M850 163H1080"/>
+  <path id="w-hs-d0" class="wire lcd-wire lcd-hs" d="M850 195H1080"/><path id="w-hs-d1" class="wire lcd-wire lcd-hs" d="M850 221H1080"/><path id="w-hs-clk" class="wire lcd-wire lcd-clock" d="M850 247H1080"/>
+  <g id="ctrl" class="block"><rect class="outline" x="8" y="25" width="196" height="54"/><text x="18" y="45" font-size="15" font-weight="700">Control de placa</text><rect class="inner" x="18" y="52" width="175" height="18"/><text x="24" y="65" font-size="11">Supervisor / prearranque</text></g>
+  <g id="init" class="block"><rect class="outline" x="8" y="86" width="196" height="66"/><text x="18" y="107" font-size="15" font-weight="700">Secuenciador</text><rect class="inner" x="18" y="118" width="175" height="22"/><text x="24" y="133" font-size="11">ROM de inicialización LP</text></g>
+  <g id="video" class="block"><rect class="outline" x="8" y="159" width="196" height="60"/><text x="18" y="179" font-size="15" font-weight="700">Fuente de imagen</text><rect class="inner" x="18" y="190" width="81" height="19"/><rect class="inner" x="104" y="190" width="89" height="19"/><text x="24" y="203" font-size="11">ROM RGB565</text><text x="110" y="203" font-size="11">Registro RGB</text></g>
+  <g id="tx" class="block"><rect class="outline" x="330" y="79" width="210" height="108"/><text x="342" y="101" font-size="15" font-weight="700">MIPI_TX</text><rect class="inner" x="342" y="110" width="185" height="20"/><rect class="inner" x="342" y="137" width="185" height="20"/><rect class="inner" x="342" y="164" width="185" height="15"/><text x="350" y="124" font-size="12">Transmisor LPDT</text><text x="350" y="151" font-size="12">Paquetes HS + CRC</text><text x="350" y="175" font-size="10">Control de enlace</text></g>
+  <g id="phy" class="block"><rect class="outline" x="635" y="78" width="215" height="180"/><text x="648" y="101" font-size="15" font-weight="700">D-PHY Gowin</text><rect class="inner" x="648" y="109" width="190" height="62"/><rect class="inner" x="648" y="185" width="190" height="65"/><text x="656" y="142" font-size="12">Salidas LP</text><text x="656" y="221" font-size="12">Serializadores y salidas HS</text></g>
+  <g id="lcd" class="block" transform="translate(155 0)"><rect class="outline" x="925" y="80" width="235" height="215"/><text x="939" y="99" font-size="14" font-weight="700">LCD · 720 × 720</text><rect class="screen" x="939" y="107" width="127" height="127"/>
+   <image id="lcd-preview" x="939" y="107" width="127" height="127" clip-path="url(#lcd-frame-clip)"/>
+   <rect class="led" x="1078" y="112" width="8" height="8"/><text class="mode" id="lcd-mode" x="1090" y="120" font-size="10">APAGADO</text>
+   <text id="lcd-state1" x="1078" y="138" font-size="10">Sin luz</text><text id="lcd-state2" x="1078" y="152" font-size="10">Sin imagen</text>
+   <text id="lcd-event" x="1078" y="177"></text><text id="lcd-event2" x="1078" y="194" font-size="10"></text>
+   <text id="lcd-strip-label" x="939" y="253" font-size="10">Primeros 10 píxeles · fila 0</text><g id="lcd-pixels"></g>
+  </g>
+  <g id="lcd-wire-labels">
+   <text class="lcd-lp" x="961" y="111" text-anchor="end">LP_D0_P/N</text>
+   <text class="lcd-lp" x="961" y="132" text-anchor="end">LP_D1_P/N</text>
+   <text class="lcd-clock" x="961" y="157" text-anchor="end">LP_CLK_P/N</text>
+   <text class="lcd-hs" x="961" y="189" text-anchor="end">HS_D0_P/N</text>
+   <text class="lcd-hs" x="961" y="215" text-anchor="end">HS_D1_P/N</text>
+   <text class="lcd-clock" x="961" y="241" text-anchor="end">HS_CLK_P/N</text>
+   <text class="lcd-reset" x="1023" y="10" text-anchor="end">PANEL_CTRL (RESET)</text>
+   <text class="lcd-board" x="996" y="24" text-anchor="end">BL_EN</text>
+   <text class="lcd-board" x="969" y="38" text-anchor="end">BL_PWM</text>
+  </g>
+  <g id="lcd-tokens" aria-hidden="true"></g>
+ </svg></div>
+ <figcaption><strong>Entradas del LCD</strong> · Los puntos avanzan al transmitir. LP y HS son ramas hacia los mismos pares físicos del panel.<div id="lcd-signals" class="lcd-signals"></div><p id="lcd-reset-note"><code>PANEL_CTRL (RESET)</code>: reset del panel, activo en alto. El pin 26 de la FPGA (<code>panel_ctrl_out</code> en el RTL) genera un pulso de 200 µs nominales antes del preámbulo LP.</p><span id="signals"></span> <span id="panel-signal"></span><div id="lp-signal-key" class="signal-key" hidden>
+  <div><strong>① <code>INIT_ENABLE</code></strong><br>Control de placa → ambas compuertas AND.</div>
+  <div><strong>② <code>INIT_REQ</code></strong><br>Secuenciador → MIPI_TX: <code>seq_req &amp; init_enable</code>.</div>
+  <div><strong>③ <code>INIT_READY</code></strong><br>MIPI_TX → secuenciador: <code>tx_ready &amp; init_enable</code>.</div>
+ </div></figcaption>
+ <div id="lp-zoom" class="lp-zoom" hidden>
+  <div class="diagram-head"><div><h3>Interior de MIPI_TX · transmisión LPDT</h3><div class="tempo">Escape y primer byte DSI: 1,6 s por bit (0,8 s de marca + 0,8 s de separador).</div></div><button id="lp-phase" type="button">Ver separador 00</button></div>
+  <div class="drawing"><svg class="arch" viewBox="0 0 1170 440" role="img" aria-labelledby="lp-tx-title">
+   <title id="lp-tx-title">MIPI_TX contiene LINK_FSM, LP_TX, HS_PACKER y PHY_IF. LP_TX contiene las máquinas, el divisor, el contador y la ruta de datos del byte al símbolo D0.</title>
+   <defs><marker id="lp-head" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs>
+   <rect class="enclosure" x="138" y="10" width="893" height="416"/><text x="154" y="34" font-weight="700">MIPI_TX</text>
+   <rect class="lp-enclosure" x="296" y="52" width="597" height="324"/><text x="312" y="74" font-weight="700">LP_TX</text>
+   <text class="band" x="313" y="97">CONTROL · TRAZO DISCONTINUO</text><text class="band" x="312" y="369">DATOS · TRAZO CONTINUO</text>
+   <path class="wire control slate" d="M105 123H160"/><path class="wire control slate" d="M160 151H105"/>
+   <path class="wire control violet" d="M266 123H321"/><path class="wire control violet" d="M321 154H266"/>
+   <path class="wire control violet" d="M440 122H500"/><path class="wire control blue" data-live="both" d="M500 152H440"/>
+   <path class="wire control violet" data-live="both" d="M415 111V103H731V111"/><path class="wire control blue" data-live="both" d="M710 156H646V188H450V160H440"/>
+   <path class="wire control slate" d="M105 181H290V170H321"/><path class="wire control slate" d="M321 179H278V207H105"/>
+   <path class="wire control violet" data-live="load" d="M344 184V291"/>
+   <path class="wire control violet" data-live="load" d="M371 184V209H519V291"/>
+   <path class="wire control blue" data-live="space" d="M751 174V226H569V291"/>
+   <path class="wire control violet" data-live="both" d="M396 184V242H674V291"/>
+   <path class="wire control violet" data-live="both" d="M422 184V257H842V291"/>
+   <path class="wire data amber" data-live="rom" d="M105 324H418"/><path class="wire data amber" data-live="load" d="M428 324H481"/>
+   <path class="wire data rose" data-live="mark" d="M593 324H642"/><path class="wire data rose" data-live="both" d="M754 324H805"/>
+   <path class="wire data teal" data-live="both" d="M881 324H935"/><path class="wire data teal" data-live="both" d="M1017 324H1062"/>
+   <path class="wire control slate" d="M207 170V386"/><path class="wire control slate" d="M266 401H974V352"/>
+   <g class="block amber" data-live="rom"><rect class="outline" x="5" y="105" width="100" height="247"/><text x="14" y="127" font-size="12" font-weight="700">Secuenciador</text><rect class="inner" x="15" y="155" width="80" height="61"/><text x="24" y="177" font-size="10">Control</text><text x="24" y="193" font-size="10">de ROM</text><rect class="inner" x="15" y="301" width="80" height="42"/><text x="24" y="327" font-size="10">Byte de ROM</text></g>
+   <g class="block slate"><rect class="outline" x="160" y="109" width="106" height="61"/><text x="172" y="133" font-size="12" font-weight="700">LINK_FSM</text><text x="172" y="152" font-size="10">Arranque LP</text></g>
+   <g class="block violet" data-live="both"><rect class="outline" x="321" y="111" width="119" height="73"/><text x="330" y="137" font-size="11" font-weight="700">LP_TX_STEP_SEQ</text><text id="lp-tx-state" class="value strong" x="330" y="157"></text></g>
+   <g class="block blue" data-live="both"><rect class="outline" x="500" y="111" width="105" height="63"/><text x="510" y="135" font-size="12" font-weight="700">PHASE_DIV</text><text x="510" y="154" font-size="10">6 ciclos / fase</text></g>
+   <g class="block blue" data-live="space"><rect class="outline" x="710" y="111" width="115" height="63"/><text x="721" y="134" font-size="12" font-weight="700">BIT_CNT</text><text id="lp-tx-count" class="value" x="721" y="155"></text></g>
+   <g class="block amber" data-live="load"><rect class="outline" x="312" y="291" width="116" height="61"/><text x="323" y="317" font-size="12" font-weight="700">BYTE_SEL</text><text id="lp-tx-input" class="value" x="323" y="337"></text></g>
+   <g class="block blue" data-live="shift"><rect class="outline" x="481" y="291" width="112" height="61"/><text x="492" y="317" font-size="12" font-weight="700">SHIFT_REG</text><text id="lp-tx-q" class="value" x="492" y="337"></text></g>
+   <g class="block rose" data-live="both"><rect class="outline" x="642" y="291" width="112" height="61"/><text x="653" y="317" font-size="11" font-weight="700">SYMBOL_ENC</text><text id="lp-tx-enc" class="value" x="653" y="337"></text></g>
+   <g class="block teal" data-live="both"><rect class="outline" x="805" y="291" width="76" height="61"/><text x="815" y="317" font-size="12" font-weight="700">REG_0</text><text id="lp-tx-lp" class="value" x="815" y="337"></text></g>
+   <g class="block slate"><rect class="outline" x="160" y="386" width="106" height="34"/><text x="172" y="402" font-size="12" font-weight="700">HS_PACKER</text><text x="172" y="415" font-size="9">Inactivo en LPDT</text></g>
+   <g class="block teal" data-live="both"><rect class="outline" x="935" y="291" width="82" height="61"/><text x="944" y="317" font-size="12" font-weight="700">PHY_IF</text><text id="lp-tx-phy" class="value" x="941" y="337"></text></g>
+   <g class="block teal" data-live="both"><rect class="outline" x="1062" y="291" width="102" height="61"/><text x="1071" y="317" font-size="12" font-weight="700">D-PHY Gowin</text><text id="lp-tx-pads" class="value" x="1070" y="337"></text></g>
+   <text x="124" y="112" class="pin-key">①</text><text x="276" y="113" class="pin-key">②</text><text x="461" y="114" class="pin-key">③</text><text x="240" y="314" class="pin-key">④</text><text x="608" y="314" class="pin-key">⑤</text><text x="900" y="314" class="pin-key">⑥</text>
+  </svg></div>
+  <div class="signal-key">
+   <div><strong>① Petición / respuesta</strong><br><code>INIT_REQ</code> → <code>LINK_FSM</code>; <code>INIT_READY</code> ←.</div>
+   <div><strong>② Paquete LP</strong><br><code>LP_START</code> → <code>STEP_SEQ</code>; <code>LP_DONE</code> ←.</div>
+   <div><strong>③ Fases</strong><br><code>DIV_EN</code>, <code>TICK</code>, <code>BIT_EN</code>, <code>MARK0</code>, <code>SPACE_NEXT</code> y <code>SHIFT</code>.</div>
+   <div><strong>④ Selección y carga</strong><br><code>INIT_BYTE</code> frente a <code>0x87</code> con <code>SEL_CMD</code>; <code>LD_BYTE</code> carga el registro.</div>
+   <div><strong>⑤ Bit a símbolo</strong><br><code>BIT</code> es primero b0; el selector <code>USE_MARK</code> elige marca o <code>FIX_CODE</code>.</div>
+   <div><strong>⑥ Salida registrada</strong><br><code>LP_WE</code> actualiza <code>LP_D0</code>; <code>PHY_IF</code> entrega <code>LP_P[0]</code>/<code>LP_N[0]</code> al PHY.</div>
+  </div>
+  <p class="meta">Interior animado a partir del RTL: los valores mostrados corresponden a la fase seleccionada; no son señales internas medidas.</p>
+ </div>
+</figure>
+<section class="panel" id="details" aria-label="Detalle de la etapa">
+ <div id="basic"></div>
+ <div id="lp" hidden>
+  <div class="capture" id="measured"><h3>Captura física · primeros 20 bits del paquete 1</h3><div id="measured-lp" class="scope"></div><p class="meta">Niveles digitales de D0, no voltajes: captura a 100 MS/s, entrada LP en t = 1,45719352 s. Transiciones extraídas del <a href="../../FPGBC/Docs/mipi_init_bits_01.svg">gráfico de captura original</a>. Se muestran el preámbulo y los bits 1–20; sólo se anima el cursor. No es una captura del bitstream LiteX.</p></div>
+  <div class="inline"><label>Paquete LPDT <select id="packet"></select></label><span id="wait" class="mono"></span></div><div class="packet" id="lp-bytes" aria-label="Elegir un byte del paquete"></div>
+  <div class="inline"><button id="lp-prev" type="button">Bit LP anterior</button><button id="lp-next" type="button">Bit LP siguiente</button><span id="lp-progress" class="mono"></span></div><p id="lp-caption"></p><div id="lp-ideal"><h3>Animación LPDT · temporización esquemática</h3><div id="lp-bits" class="tiles bitgrid"></div><p class="meta">P/N: bit 0 = <code>01</code>, bit 1 = <code>10</code>. Cada marca se separa por <code>00</code>. Se transmite b0 primero.</p></div>
+ </div>
+ <div id="pixels" hidden><div class="inline"><label>Muestra <select id="pixel-window"><option value="first">Primeros 10 píxeles del cuadro</option><option value="color">Muestra de dos colores · fila 200</option></select></label><label>Par <select id="pair"></select></label></div><p id="pixel-note" class="tempo"></p><p id="pixel-count"></p><div class="samples"><div class="tiles pixels" id="sample"></div></div><p id="rom-info" class="mono"></p><table class="words"><thead><tr><th>Fase</th><th>D0 · byte bajo</th><th>D1 · byte alto</th><th>VID_WORD</th></tr></thead><tbody id="words"></tbody></table></div>
+ <div id="hs" hidden><div class="inline"><label>Palabra HS <select id="phase"><option value="0">0 · R₀ / G₀</option><option value="1">1 · B₀ / R₁</option><option value="2">2 · G₁ / B₁</option></select></label><button id="bit-prev" type="button" aria-label="Bit anterior">− bit</button><button id="bit-next" type="button" aria-label="Bit siguiente">+ bit</button><span id="bit-status" class="mono"></span></div><div class="scope" id="scope"></div><p id="hs-word" class="mono"></p><p class="meta">P−N positivo representa un 1; negativo, un 0. Reloj reenviado esquemático: un bit por flanco, 440 Mbit/s nominales por carril. El dibujo no representa fase, amplitud ni medidas del osciloscopio.</p><p class="callout">En el enlace, tras el patrón de sincronización <code>B8</code> en ambos carriles, la línea activa lleva paquetes de sincronismo y blanking antes de la cabecera RGB. Al final del payload RGB va su CRC de 16 bits. La onda de arriba muestra sólo los bits de la palabra seleccionada.</p></div>
+</section>
+<details class="panel source"><summary>Fuentes y alcance</summary><p>RTL y ROM de LiteX: <a href="../rtl/board/panel_startup.v">panel_startup</a>, <a href="../rtl/board/board_control.v">control de retroiluminación</a>, <a href="../rtl/init_sequencer/init_mem.hex">ROM LPDT</a>, <a href="../rtl/init_sequencer/init_sequencer_ctrl.v">secuenciador</a>, <a href="../rtl/video_source/tux_144_rgb565.hex">ROM RGB565</a>, <a href="../rtl/video_source/video_source.v">fuente y empaquetado de píxeles</a>, <a href="../rtl/mipi_tx/hs_packer/hs_packer.v">empaquetador HS</a> y <a href="../rtl/phy/hs_serializer.v">serializador</a>. Datos del ejemplo incluidos en el HTML; no se necesita red ni MP4.</p><p>La miniatura proviene del cuadro decodificado desde D0/D1/CLK en simulación. Su barrido y la ampliación de la fila 200 son vistas didácticas distintas, no una medición del refresco físico ni una simulación del controlador interno del LCD.</p></details>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const packetData=[['29020000B000D6CA',9],['29060023E400000000088716',9],['2904003FD0454571429E',9],['090200150000B8F0',9],['05114504',65],['2903001AD0524A25BB',9],['290D0000B902007600BABBBFCCE3468131D0E5',9],['290C001ABDFFFEFEFEFEFEFE802000002AE3',9],['29090023BEFF0F00180404005DE7C4',9],['29020000B0034DF8',65],['090200150000B8F0',9],['0529031F',9],['29020000B000D6CA',9],['29090023BEFF0F00180404005DE7C4',9],['2910003AB7180018180C09AC095C090C090010004432',9],['290E0006B8F8DA6DFBFFFF4F1F7F9FBFDFFFAB18',9],['29020000BB2F8BF7',9],['29020000B0034DF8',7]];
+const stages=[
+ ['Prearranque','El supervisor libera el PHY con el reloj de referencia de 40 MHz. El control de placa aplica el prearranque al LCD antes de ceder las salidas LP al secuenciador.','ctrl phy lcd','w-ctrl-phy','CLK_REF · LOCK · LP_DRIVEN · PRE_LP_PN · PANEL_CTRL (RESET), pin 26'],
+ ['Entrega a LPDT','INIT_ENABLE habilita las dos compuertas AND del enlace. El secuenciador solicita el paquete con INIT_REQ; MIPI_TX indica con INIT_READY si puede aceptarlo.','ctrl init init-gate tx phy lcd','w-grant w-req-from w-init w-ready-from w-ack w-lp','INIT_ENABLE · INIT_REQ · INIT_READY · LP_D0_P/N'],
+ ['Bytes de inicialización','En el paquete 1, los primeros 20 bits se muestran con la captura digital de D0. Después continúa la animación del paquete. La ROM guarda 18 paquetes DSI; LP_TX agrega el selector de escape 0x87 a cada uno.','init init-gate tx phy lcd','w-grant w-req-from w-init w-ready-from w-ack w-lp','INIT_BYTE[7:0] · INIT_NEXT · LP_D0_P/N'],
+ ['WAIT, END y reloj HS','INIT_NEXT avanza cada byte. LAST marca la entrada WAIT, no el último byte. El temporizador arranca tras INIT_DONE_TX; durante el último milisegundo del WAIT final, PREPARE_CLK adelanta el reloj HS.','init tx phy video lcd','w-init w-ack w-done w-hs','INIT_LAST · INIT_DONE_TX · PREPARE_CLK · INIT_DONE · HS_CLK_P/N'],
+ ['De ROM a RGB888','INIT_DONE permite el vídeo cuando los píxeles están precargados. La fuente lee RGB565, replica por 5 en cada eje, registra el siguiente par y forma tres palabras de 16 bits por cada dos píxeles.','init video tx','w-done w-video w-read','VID_REQ · VID_LINE_RDY · VID_RD · VID_WORD[15:0]'],
+ ['Bits hacia el LCD','Sigue los primeros diez píxeles uno por uno en el LCD. El paquete RGB888 tiene 2160 bytes de datos: D0 lleva el byte bajo, D1 el alto y cada OSER8 transmite b0 primero.','video tx phy lcd','w-video w-read w-hs','HS_BYTE0/1[7:0] · HS_D0_P/N · HS_D1_P/N · HS_CLK_P/N']
+];
+const cards=[
+ '<h3>Prearranque separado de los 18 paquetes DSI</h3><p>LP11 inicial ≈281,36 ms → evento LP01 → pulso <code>PANEL_CTRL (RESET)</code> ≈200 µs → preámbulo de D0 → LP11 final de 100 ms.</p><div class="tiles"><div class="tile">LP11<span>reposo</span></div><div class="tile">LP01<span>evento</span></div><div class="tile">PANEL_CTRL (RESET)<span>pin 26</span></div><div class="tile">10 · 00 · 01 · 00 · 10<span>preámbulo D0</span></div><div class="tile">LP11<span>100 ms</span></div></div>',
+ '<h3>Qué habilita el primer paquete</h3><p>Con <code>INIT_ENABLE=1</code>, el secuenciador presenta el primer byte de su ROM. Con el PHY listo, <code>INIT_READY</code> acepta <code>INIT_REQ</code>.</p><p class="callout">D0 entra a escape LPDT: <code>11 → 10 → 00 → 01 → 00</code>. D1 y CLK permanecen en LP11 durante los comandos LPDT; el prearranque es una etapa distinta.</p>',
+ '',
+ '<h3>Puente entre inicialización y vídeo</h3><div class="tiles"><div class="tile">INIT_DONE_TX<span>salida de LPDT</span></div><div class="tile">WAIT final<span>7 ms</span></div><div class="tile">PREPARE_CLK<span>último ms</span></div><div class="tile">END → INIT_DONE<span>vídeo habilitado</span></div></div><p class="callout"><strong>0x29 Display On</strong> ya se envió en el paquete 12; no reemplaza al reloj ni es el fin de la ROM. Tras <code>INIT_DONE</code> se habilita también la retroiluminación.</p>'
+];
+const row=[0x6a41,0xc421]; // ROM[40*144+54] y ROM[40*144+55]; x de LCD = 270…279.
+// Cuadro recuperado desde D0/D1/CLK en simulación; muestreado a 60 × 60 para esta vista.
+const lcdThumbnail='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';
+$('lcd-preview').setAttribute('href',`data:image/png;base64,${lcdThumbnail}`);
+const hex=(n,w=2)=>n.toString(16).toUpperCase().padStart(w,'0');
+const bits=n=>Array.from({length:8},(_,i)=>(n>>i)&1);
+// Transiciones (ns) de las trazas D0 P y D0 N de mipi_init_bits_01.svg
+// (line2d_57 y line2d_120), contra el eje original de tiempo y su rejilla de 10 ns.
+// Ambas trazas comienzan en 1, a -200 ns; cada transición invierte el nivel.
+const capturedP=[100,800,900,1000,1100,1200,1300,2190,2300,2390,2500,3000,3100,3400,3500,4200,4300];
+const capturedN=[0,200,300,1400,1500,1600,1700,1800,1900,2000,2100,2600,2700,2800,2900,3200,3300,3600,3700,3800,3900,4000,4100,4400,4500,4600,4700];
+const captureStart=-200,captureEnd=4800;
+const captureEdges=[...new Set([...capturedP,...capturedN])].sort((a,b)=>a-b);
+const levelAt=(edges,t)=>1-(edges.filter(x=>x<=t).length%2);
+const captureBits=captureEdges.filter(t=>t>=800&&levelAt(capturedP,t)!==levelAt(capturedN,t));
+const expand=p=>{const r=p>>11,g=p>>5&63,b=p&31;return [r<<3|r>>2,g<<2|g>>4,b<<3|b>>2]};
+// The first ten pixels emitted are x=0..9, y=0; ROM[0] and ROM[1] are both FFFF.
+const pixelWindows={first:{x:0,y:0,words:[0xffff,0xffff]},color:{x:270,y:200,words:row}};
+let pixels=[];
+const refs=[['R₀','G₀'],['B₀','R₁'],['G₁','B₁']];
+const lpFirstHalfMs=800,lpSlowSlots=32,lpRestMs=9600,hsSlotMs=150,hsAfterMs=2400;
+const hsPairs=5,hsSlots=24*hsPairs,hsSampleMs=hsSlots*hsSlotMs;
+const speeds=[6000,5500,lpSlowSlots*lpFirstHalfMs+lpRestMs,6500,8000,hsSampleMs+hsAfterMs];
+let index=0, elapsed=0, playing=false, previous=0, frame=0, byte=0, lpBit=0, lpSpace=false, hsBit=0, phase=0;
+let hsReceived=0;
+const lcdPorts=[
+ ['lp-d0','LP_D0_P/N','lp'],['lp-d1','LP_D1_P/N','lp'],['lp-clk','LP_CLK_P/N','clock'],
+ ['hs-d0','HS_D0_P/N','hs'],['hs-d1','HS_D1_P/N','hs'],['hs-clk','HS_CLK_P/N','clock'],
+ ['panel','PANEL_CTRL (RESET)','reset'],['bl-en','BL_EN','board'],['bl-pwm','BL_PWM','board']
+].map(([id,name,kind])=>{
+ const card=document.createElement('div');card.className=`lcd-sig lcd-${kind}`;
+ card.innerHTML=`<code>${name}</code><output aria-label="${name}"></output>`;
+ $('lcd-signals').append(card);
+ const path=$('w-'+id), token=document.createElementNS('http://www.w3.org/2000/svg','circle');
+ token.setAttribute('class',`lcd-token lcd-${kind}`);token.setAttribute('r','6');$('lcd-tokens').append(token);
+ return {id,card,output:card.querySelector('output'),path,token,length:path.getTotalLength()};
+});
+const nav=stages.map((s,i)=>{const b=document.createElement('button');b.type='button';b.textContent=`${i+1}. ${s[0]}`;b.addEventListener('click',()=>seek(i));$('stages').append(b);return b});
+for(let i=0;i<packetData.length;i++){
+ const tag=i===4?' · Sleep Out (0x11)':i===11?' · Display On (0x29)':'';
+ $('packet').add(new Option(`${String(i+1).padStart(2,'0')} / 18${tag}`,i));
+}
+$('packet').value='0';
+function selectPixelWindow(){
+ const {x,y,words}=pixelWindows[$('pixel-window').value];
+ pixels=Array.from({length:10},(_,i)=>{const column=x+i,addr=Math.floor(y/5)*144+Math.floor(column/5),raw=words[Math.floor(i/5)];return {x:column,y,addr,raw,rgb:expand(raw)}});
+ $('pair').replaceChildren(...Array.from({length:hsPairs},(_,i)=>new Option(`${2*i+1}–${2*i+2} · x=${x+2*i}, ${x+2*i+1}`,i)));
+ $('pixel-note').textContent=`Fila LCD ${y}, fila ROM ${Math.floor(y/5)}. ${y===0?'Los diez píxeles son blancos (RGB FF FF FF). ':''}En el paso 6, cada par tarda 3,6 s en llegar al LCD.`;
+}
+selectPixelWindow();
+
+function state(){
+ const [title,text,blocks,wires,signals]=stages[index];
+ $('stage-title').textContent=title;$('stage-text').textContent=text;$('signals').textContent=`Señales de esta etapa: ${signals}`;
+ $('top-arch').querySelectorAll('.block,.wire').forEach(e=>e.classList.remove('active'));
+ `${blocks} ${wires}`.split(' ').forEach(id=>$(id).classList.add('active'));
+ $('pin-keys').toggleAttribute('hidden',index!==1);$('lp-signal-key').hidden=index!==1;
+ $('lp-zoom').hidden=index!==2;
+ $('counter').textContent=`Etapa ${index+1} de ${stages.length}`;
+ nav.forEach((b,i)=>b.setAttribute('aria-current',String(index===i)));
+ $('prev').disabled=index===0;$('next').disabled=index===stages.length-1;
+ $('basic').hidden=![0,1,3].includes(index);$('basic').innerHTML=cards[index]||'';
+ $('lp').hidden=index!==2;$('pixels').hidden=index<4;$('hs').hidden=index!==5;
+ if(index===2) renderLP(true);
+ if(index>=4) renderPixels();
+ if(index===5) renderHS();
+ updateProgress();renderLCD();
+}
+function renderLP(updateBytes=false){
+ const id=Number($('packet').value), [data,ms]=packetData[id], wire=['87',...data.match(/../g)];
+ byte=Math.min(byte,wire.length-1);
+ if(updateBytes){
+  $('wait').textContent=`${wire.length-1} bytes DSI + escape · WAIT ${ms} ms`;
+  $('lp-bytes').replaceChildren(...wire.map((v,i)=>{const b=document.createElement('button');b.type='button';b.textContent=v;b.title=i===0?'Selector de escape':`Byte DSI ${i-1}`;b.className=i===0?'escape':((id===4||id===11)&&i===2?'opcode':'');b.addEventListener('click',()=>setLPBit(i*8));return b}));
+ }
+ [...$('lp-bytes').children].forEach((b,i)=>b.setAttribute('aria-current',String(i===byte)));
+ const hint=byte===0?'selector de escape agregado por LP_TX':(id===11&&byte===2?'comando Display On':id===4&&byte===2?'comando Sleep Out':`byte DSI ${byte-1}`);
+ const pos=byte*8+lpBit, showMeasured=id===0&&pos<20;
+ $('measured').hidden=id!==0;$('lp-ideal').hidden=showMeasured;
+ $('lp-prev').disabled=pos===0;$('lp-next').disabled=pos===wire.length*8-1;
+ $('lp-progress').textContent=`Bit ${pos+1} de ${wire.length*8} · ${showMeasured?'captura digital':'animación'}${byte<2?' · paso lento':''}`;
+ if(id===0) renderCapture(showMeasured?pos:-1);
+ $('lp-caption').textContent=`0x${wire[byte]} · ${hint} · bit b${lpBit} · ${lpSpace?'separador':'marca'}`;
+ $('lp-bits').innerHTML=bits(parseInt(wire[byte],16)).map((b,i)=>`<div class="tile${i===lpBit?' now':''}">b${i}=${b}<span>${b?'10':'01'} → 00</span></div>`).join('');
+ renderLPInterior(parseInt(wire[byte],16));
+ renderLCD();
+}
+function renderLPInterior(value){
+ const q=value>>lpBit, bit=q&1, symbol=lpSpace?'00':bit?'10':'01';
+ $('lp-tx-state').textContent=byte===0?'CMD · escape':'DATA · DSI';
+ $('lp-tx-count').textContent=`b${lpBit} · ${lpSpace?'espacio':'marca'}`;
+ $('lp-tx-input').textContent=`${byte===0?'87':'ROM'} → 0x${hex(value)}`;
+ $('lp-tx-q').textContent=`${lpBit===0&&!lpSpace?'Carga':'Q'} = 0x${hex(q)}`;
+ $('lp-tx-enc').textContent=lpSpace?'Fijo → 00':`BIT=${bit} → ${symbol}`;
+ $('lp-tx-lp').textContent=`D0=${symbol}`;
+ $('lp-tx-phy').textContent=`LP_P/N=${symbol}`;
+ $('lp-tx-pads').textContent=`D0 P/N=${symbol}`;
+ $('lp-phase').textContent=lpSpace?'Ver marca LP':'Ver separador 00';
+ const enabled={both:true,load:lpBit===0&&!lpSpace,rom:byte>0&&lpBit===0&&!lpSpace,shift:lpSpace||lpBit===0,space:lpSpace,mark:!lpSpace};
+ $('lp-zoom').querySelectorAll('[data-live]').forEach(el=>el.classList.toggle('active',enabled[el.dataset.live]));
+}
+function renderCapture(pos){
+ const x=t=>78+(t-captureStart)*1040/(captureEnd-captureStart);
+ const spans=[[captureStart,800,'Entrada LP'],[800,2390,'Escape 0x87'],[2390,4000,'DI 0x29'],[4000,4800,'0x02 · b0–b3']];
+ let body=spans.map(([a,b,name],i)=>`<rect class="${i%2===0?'byte-zone':''}" fill="${i%2===0?'#edf3f5':'#fff'}" x="${x(a)}" width="${x(b)-x(a)}" y="0" height="151"/><text x="${(x(a)+x(b))/2}" y="16" text-anchor="middle">${name}</text>`).join('');
+ if(pos>=0){const a=captureBits[pos],b=captureBits[pos+1]??captureEnd, mid=captureEdges.find(t=>t>a);
+  const [start,end]=lpSpace?[mid,b]:[a,mid];body+=`<rect class="lp-cursor" x="${x(start)}" width="${x(end)-x(start)}" y="22" height="129"/>`;}
+ for(const [a] of spans.slice(1))body+=`<path class="divider" d="M${x(a)} 23V151"/>`;
+ captureBits.forEach((t,i)=>{const next=captureBits[i+1]??captureEnd; const center=(x(t)+x(next))/2;
+  body+=`<text x="${center}" y="35" text-anchor="middle" data-bit="${i+1}">${i+1}:${levelAt(capturedP,t)}</text>`;
+ });
+ const draw=(name,kind,times,level,base)=>{
+  let path=`M${x(captureStart)} ${base-9*level(captureStart)}`;
+  times.forEach(t=>{path+=`H${x(t)}V${base-9*level(t)}`});
+  body+=`<text x="4" y="${base+4}">${name}</text><path class="axis" d="M${x(captureStart)} ${base}H${x(captureEnd)}"/><path class="lane ${kind}" d="${path}H${x(captureEnd)}"/>`;
+ };
+ draw('D0 P','p',capturedP,t=>levelAt(capturedP,t),66);
+ draw('D0 N','n',capturedN,t=>levelAt(capturedN,t),100);
+ draw('D0 P−N','pn',captureEdges,t=>levelAt(capturedP,t)-levelAt(capturedN,t),131);
+ for(let t=0;t<=4000;t+=1000)body+=`<path class="axis" d="M${x(t)} 151v5"/><text x="${x(t)}" y="171" text-anchor="middle">${t/1000}</text>`;
+ body+=`<path class="axis" d="M${x(captureStart)} 151H${x(captureEnd)}"/><text x="${x(captureEnd)}" y="171" text-anchor="end">4,8 µs</text>`;
+ $('measured-lp').innerHTML=`<svg viewBox="0 0 1130 177" role="img" aria-label="Captura digital D0 P, N y P menos N; preámbulo y bits 1 a 20 numerados en orden de transmisión">${body}</svg>`;
+}
+function lpLength(){return 8+packetData[Number($('packet').value)][0].length*4;}
+function lpTime(slot){return slot<lpSlowSlots?slot*lpFirstHalfMs:lpSlowSlots*lpFirstHalfMs+(slot-lpSlowSlots)*lpRestMs/(2*lpLength()-lpSlowSlots);}
+function lpSlot(ms){return ms<lpSlowSlots*lpFirstHalfMs?Math.floor(ms/lpFirstHalfMs):Math.min(2*lpLength()-1,lpSlowSlots+Math.floor((ms-lpSlowSlots*lpFirstHalfMs)*(2*lpLength()-lpSlowSlots)/lpRestMs));}
+function setLPBit(pos,space=false){
+ stop();byte=pos>>3;lpBit=pos&7;lpSpace=space;
+ elapsed=lpTime(pos*2+Number(space));updateProgress();renderLP();
+}
+function wordsForPair(pair){const start=2*pair;const [r,g,b]=pixels[start].rgb,[r1,g1,b1]=pixels[start+1].rgb;return [[r,g],[b,r1],[g1,b1]];}
+function currentWords(){return wordsForPair(Number($('pair').value));}
+function renderPixels(){
+ const start=2*Number($('pair').value),a=pixels[start],b=pixels[start+1];
+ $('sample').innerHTML=pixels.map((p,i)=>`<div class="tile${i===start||i===start+1?' now':''}">#${i+1} · x=${p.x}<div class="swatch" style="background:#${p.rgb.map(v=>hex(v)).join('')}"></div>${hex(p.raw,4)}</div>`).join('');
+ $('rom-info').textContent=`ROM[${a.addr}] = 0x${hex(a.raw,4)} → RGB ${a.rgb.map(v=>hex(v)).join(' ')}  ·  ROM[${b.addr}] = 0x${hex(b.raw,4)} → RGB ${b.rgb.map(v=>hex(v)).join(' ')}`;
+ $('words').innerHTML=currentWords().map(([lo,hi],i)=>`<tr class="${i===phase?'now':''}"><td>${i}</td><td class="${refs[i][0][0].toLowerCase()} mono">${refs[i][0]} = 0x${hex(lo)}</td><td class="${refs[i][1][0].toLowerCase()} mono">${refs[i][1]} = 0x${hex(hi)}</td><td class="mono">0x${hex((hi<<8)|lo,4)}</td></tr>`).join('');
+}
+function renderHS(){
+ const [lo,hi]=currentWords()[phase], d0=bits(lo), d1=bits(hi), ox=75, dx=61;
+ let content=`<rect class="cursor" x="${ox+hsBit*dx}" y="0" width="${dx}" height="179"/>`;
+ for(let i=0;i<=8;i++){
+  const x=ox+i*dx; content+=`<path class="grid" d="M${x} 19V179"/>`;
+  if(i<8) content+=`<text text-anchor="middle" x="${x+dx/2}" y="14">b${i} · ${d0[i]}/${d1[i]}</text>`;
+ }
+ [['D0_P',d0],['D0_N',d0.map(v=>1-v)],['D1_P',d1],['D1_N',d1.map(v=>1-v)],['CLK±',bits(0x55)]].forEach(([name,data],lane)=>{
+  const y=36+31*lane;
+  let path=`M${ox} ${y-7*data[0]}`;
+  data.forEach((v,i)=>{if(i>0) path+=`V${y-7*v}`;path+=`H${ox+(i+1)*dx}`});
+  content+=`<text x="7" y="${y}">${name}</text><path class="axis" d="M${ox} ${y+5}H${ox+8*dx}"/><path class="lane${lane%2?' invert':''}" d="${path}"/>`;
+ });
+ $('scope').innerHTML=`<svg viewBox="0 0 570 179" role="img" aria-label="Bits de D0 y D1, señales complementarias P y N y reloj reenviado, de b0 a b7">${content}</svg>`;
+ $('phase').value=phase;
+ $('bit-status').textContent=`b${hsBit}: D0=${d0[hsBit]}, D1=${d1[hsBit]}`;
+ $('bit-prev').disabled=hsReceived===0;$('bit-next').disabled=hsReceived===hsSlots;
+ $('hs-word').textContent=`VID_WORD=0x${hex((hi<<8)|lo,4)} · D0 (LSB primero): ${d0.join(' ')} · D1: ${d1.join(' ')}`;
+ renderLCD();
+}
+function renderLCD(){
+ const lit=index>=4||(index===3&&elapsed>=0.72*speeds[3]);
+ const displayOn=index>=3||(index===2&&Number($('packet').value)===11&&byte===4&&lpBit===7);
+ const finished=index===5&&elapsed>=speeds[5];
+ const selected=2*Number($('pair').value);
+ const complete=index===5?Math.floor(hsReceived/24)*2+Number(hsReceived%24>=16):0;
+ $('lcd').classList.toggle('lit',lit);
+ $('lcd-mode').textContent=lit?'ENCENDIDO':'APAGADO';
+ $('lcd-state1').textContent=lit?'Luz activa':displayOn?'Display On':index===0?'Prearranque':'Inicialización';
+ $('lcd-state2').textContent=!lit?'Sin luz':index<5?'Sin cuadro':finished?'Cuadro listo':complete<10?`RGB: ${complete}/10`:'Resto del cuadro';
+ $('panel-signal').textContent=lit?' · Retroiluminación: BL_EN=1, BL_PWM=0.':' · Retroiluminación: BL_EN=0.';
+ $('lcd-strip-label').textContent=$('pixel-window').value==='first'?'Primeros 10 píxeles · fila 0':'Muestra ampliada · fila 200';
+ $('pixel-count').textContent=index===5?`Píxeles completos en el LCD: ${complete} de 10`:'';
+ $('lcd-scan').setAttribute('height',index<5?0:Math.round(127*Math.max(0,Math.min(1,(elapsed-hsSampleMs)/hsAfterMs))));
+ $('lcd-pixels').innerHTML=pixels.map((p,i)=>{
+  const now=index===5&&(i===selected||i===selected+1);
+  const valid=i<complete, latest=valid&&i===complete-1;
+  const x=939+i*20;
+  return `<rect class="pixel${now?' selected':''}${valid?' loaded':''}${latest?' latest':''}" data-valid="${valid}" x="${x}" y="261" width="18" height="18" fill="${valid?'#'+p.rgb.map(v=>hex(v)).join(''):'#d4dfe4'}"><title>LCD x=${p.x}, y=${p.y}${valid?' · RGB '+p.rgb.map(v=>hex(v)).join(' '):' · sin escribir en esta vista'}</title></rect><text x="${x+9}" y="290" text-anchor="middle" font-size="8.5" font-weight="${latest?800:400}">${i+1}</text>`;
+ }).join('');
+ renderLCDSignals(lit,complete);
+}
+function renderLCDSignals(lit=index>=4||(index===3&&elapsed>=0.72*speeds[3]),complete=index===5?Math.floor(hsReceived/24)*2+Number(hsReceived%24>=16):0){
+ const clamp=x=>Math.min(1,Math.max(0,x)), progress=elapsed/speeds[index];
+ const pair=(p,n=1-p)=>`${p}/${n}`, drive=(v,kind)=>`${v[0]}/${v[1]} · ${kind}`;
+ const lpTx=index===2, sending=index===5&&elapsed<speeds[5]&&(playing||hsReceived>0);
+ const hsClock=(index===3&&progress>=0.55)||index===4||sending;
+ const startPulse=index===0&&progress>=0.51&&progress<0.65;
+ const early=index===0&&progress>=0.28&&progress<0.39;
+ const preamble=index===0&&progress>=0.65&&progress<0.86;
+ const preStep=Math.min(4,Math.max(0,Math.floor((progress-0.65)/0.042)));
+ const idleLP=early?'01':'11';
+ let lpD0=preamble?['10','00','01','00','10'][preStep]:idleLP;
+ let d0,d1,clk,receivedText='',detail='',pulse=1;
+ if(lpTx){
+  const bit=(parseInt(['87',...packetData[Number($('packet').value)][0].match(/../g)][byte],16)>>lpBit)&1;
+  lpD0=lpSpace?'00':bit?'10':'01';
+  const slot=byte*16+lpBit*2+Number(lpSpace);
+  pulse=playing?clamp((elapsed-lpTime(slot))/(lpTime(slot+1)-lpTime(slot))):1;
+  receivedText=lpSpace?'Separador':'Marca LPDT';detail=`D0 ${drive(lpD0,`b${lpBit}`)}`;
+ } else if(sending){
+  pulse=playing?(elapsed<hsSampleMs?(elapsed%hsSlotMs)/hsSlotMs:(elapsed%320)/320):1;
+  if(elapsed<hsSampleMs){
+   const slot=playing?Math.min(hsSlots-1,hsReceived):Math.max(0,hsReceived-1);
+   const [lo,hi]=wordsForPair(Math.floor(slot/24))[Math.floor((slot%24)/8)];
+   d0=(lo>>(slot%8))&1;d1=(hi>>(slot%8))&1;clk=1-(slot%2);
+   receivedText=`D0=${d0} · D1=${d1}`;detail=complete?`Recibidos: ${complete}/10`:`Bit b${slot%8} · par ${1+Math.floor(slot/24)}`;
+  } else {receivedText='Vídeo HS';detail='Barrido abreviado';}
+ } else if(startPulse){receivedText='RESET activo';detail='PANEL_CTRL=1';}
+ const steadyPulse=index===0?(elapsed%650)/650:(elapsed%390)/390;
+ const activeState={
+  'lp-d0':[sending?'0/0 · bias':drive(lpD0,lpTx?(lpSpace?'separador':'marca'):early||preamble?'arranque':'reposo'),lpTx||early||preamble,lpTx?pulse:steadyPulse],
+  'lp-d1':[sending?'0/0 · bias':drive(idleLP,early?'arranque':'reposo'),early,steadyPulse],
+  'lp-clk':[hsClock?'0/0 · bias':drive(idleLP,early?'arranque':'reposo'),early,steadyPulse],
+  'hs-d0':[sending?(d0===undefined?'vídeo RGB':pair(d0)):'Z/Z',sending,pulse],
+  'hs-d1':[sending?(d1===undefined?'vídeo RGB':pair(d1)):'Z/Z',sending,pulse],
+  'hs-clk':[hsClock?(clk===undefined?'reloj activo':pair(clk)):'Z/Z',hsClock,sending?pulse:steadyPulse],
+  panel:[startPulse?'1 · pulso':'0',startPulse,playing?clamp((progress-0.51)/0.14):1],
+  'bl-en':[lit?'1 · habilitada':'0',lit], 'bl-pwm':[lit?'0 · activo bajo':'1',lit]
+ };
+ for(const {id,card,output,path,token,length} of lcdPorts){
+  const [text,active,distance]=activeState[id];
+  if(output.textContent!==text)output.textContent=text;
+  card.classList.toggle('active',active);path.classList.toggle('active',active);
+  token.style.display=active&&distance!==undefined?'':'none';
+  if(active&&distance!==undefined){const point=path.getPointAtLength(length*clamp(distance));token.setAttribute('cx',point.x);token.setAttribute('cy',point.y);}
+ }
+ $('lcd').classList.toggle('rx',sending);$('lcd').classList.toggle('rx-lp',lpTx);
+ if($('lcd-event').textContent!==receivedText)$('lcd-event').textContent=receivedText;
+ if($('lcd-event2').textContent!==detail)$('lcd-event2').textContent=detail;
+}
+function showHSSlot(received){
+ hsReceived=Math.max(0,Math.min(hsSlots,received));
+ const slot=Math.max(0,hsReceived-1),pair=Math.floor(slot/24);
+ $('pair').value=pair;phase=Math.floor((slot%24)/8);hsBit=slot%8;
+ renderPixels();renderHS();
+}
+function jumpHS(received){stop();showHSSlot(received);elapsed=hsReceived*hsSlotMs;updateProgress();renderLCD();}
+function updateProgress(){ const total=speeds.reduce((a,v)=>a+v,0);$('progress').value=(speeds.slice(0,index).reduce((a,v)=>a+v,0)+elapsed)/total; }
+function stop(){ playing=false;cancelAnimationFrame(frame);previous=0;$('play').textContent='Reproducir';renderLCDSignals(); }
+function tick(t){
+ if(!playing)return;
+ if(previous) elapsed+=t-previous;
+ previous=t;
+ if(elapsed>=speeds[index]){
+  if(index===stages.length-1){elapsed=speeds[index];showHSSlot(hsSlots);stop();updateProgress();return}
+  index++;elapsed=0;if(index===2){byte=0;lpBit=0;lpSpace=false}if(index===5){phase=0;hsBit=0;hsReceived=0;$('pair').value='0'}state();
+ }
+ if(index===2){const slot=lpSlot(elapsed);const pos=slot>>1,space=Boolean(slot&1);if(pos!==byte*8+lpBit||space!==lpSpace){byte=pos>>3;lpBit=pos&7;lpSpace=space;renderLP()}}
+ if(index===5){const received=Math.min(hsSlots,Math.floor(elapsed/hsSlotMs));if(received!==hsReceived)showHSSlot(received);else if(elapsed>=hsSampleMs)renderLCD()}
+ updateProgress();if(index===3&&elapsed>=0.72*speeds[3]&&!$('lcd').classList.contains('lit'))renderLCD();else renderLCDSignals();frame=requestAnimationFrame(tick);
+}
+function seek(i){ stop();index=Math.max(0,Math.min(i,stages.length-1));elapsed=0;byte=0;lpBit=0;lpSpace=false;hsBit=0;hsReceived=0;if(index===5){phase=0;$('pair').value='0'}state(); }
+$('play').addEventListener('click',()=>{if(playing){stop();return}if(elapsed>=speeds[index])seek(0);playing=true;$('play').textContent='Pausar';frame=requestAnimationFrame(tick)});
+$('prev').addEventListener('click',()=>seek(index-1));$('next').addEventListener('click',()=>seek(index+1));
+$('reset').addEventListener('click',()=>{$('packet').value='0';$('pixel-window').value='first';selectPixelWindow();phase=0;seek(0)});
+$('packet').addEventListener('change',()=>{setLPBit(Number($('packet').value)===4||Number($('packet').value)===11?16:0);renderLP(true)});
+$('lp-prev').addEventListener('click',()=>setLPBit(Math.max(0,byte*8+lpBit-1)));
+$('lp-next').addEventListener('click',()=>setLPBit(Math.min(lpLength()-1,byte*8+lpBit+1)));
+$('lp-phase').addEventListener('click',()=>setLPBit(byte*8+lpBit,!lpSpace));
+$('pixel-window').addEventListener('change',()=>{stop();selectPixelWindow();if(index===5)jumpHS(0);else renderPixels()});
+$('pair').addEventListener('change',()=>{const pair=Number($('pair').value);if(index===5)jumpHS(24*pair+1);else renderPixels()});
+$('phase').addEventListener('change',()=>jumpHS(24*Number($('pair').value)+8*Number($('phase').value)+1));
+$('bit-prev').addEventListener('click',()=>jumpHS(hsReceived-1));
+$('bit-next').addEventListener('click',()=>jumpHS(hsReceived+1));
+$('zoom').addEventListener('click',()=>{const on=$('diagram').classList.toggle('wide');$('zoom').textContent=on?'Ajustar':'Ampliar';$('zoom').setAttribute('aria-pressed',String(on))});
+state();
+</script>
+</body></html>
