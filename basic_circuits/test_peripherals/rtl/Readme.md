@@ -4,6 +4,99 @@ Este tutorial instala **Yosys + nextpnr-himbaechel + Apycula + openFPGALoader** 
 
 Dirigido a Debian/Ubuntu y derivados con compilador C++17. Las instrucciones crean una instalación independiente bajo `$HOME`, sin reemplazar las herramientas de otros proyectos.
 
+## Proyecto PS/2 — Tang Nano 9K
+
+El SoC ejecuta `firmware/c/test_ps2.c`: lee los ocho botones del periférico
+PS/2 y muestra por UART cada nueva pulsación. Una tecla mantenida no genera
+mensajes nuevos mientras su bit permanezca activo. El núcleo agrupa varios
+scancodes en un mismo botón; el texto muestra sus teclas alternativas, no
+identifica cuál de ellas se utilizó. Esta aplicación usa sondeo, no ISR.
+
+### Generación desde `rtl`
+
+Directorio de trabajo: `basic_circuits/test_peripherals/rtl`.
+
+| Objetivo del Makefile | Resultado |
+|---|---|
+| `build_tang_nano_9k_ps2` | Compila firmware, sintetiza, coloca/enruta y genera el `.fs`; no programa la placa. |
+| `configure_tang_nano_9k_ps2` | Ejecuta toda la construcción anterior y carga el `.fs` únicamente en SRAM. |
+
+El top es `soc_ps2_tang_nano_9k.v`, con el SoC y la UART a **27 MHz**.
+El dispositivo es `GW1NR-LV9QN88PC6/I5`, familia `GW1N-9C`.
+Los otros objetivos del Makefile no se sustituyen por este flujo.
+
+La secuencia de construcción es:
+
+1. Compilar la aplicación RV32I con `../firmware/c/Makefile`, objetivo
+   `ps2_firmware`; generar un HEX para la BRAM de **4096 bytes**.
+2. Copiar ese HEX a **`rtl/firmware.hex`**. Es la copia de referencia visible
+   desde `rtl`, y se actualiza cada vez que se ejecuta `ps2_firmware`.
+3. Copiar `rtl/firmware.hex` al directorio de construcción. Yosys se ejecuta
+   allí, por lo que el `$readmemh("./firmware.hex", MEM)` de la BRAM lee esa
+   copia idéntica. También se preparan allí los archivos de inicialización
+   requeridos por las fuentes del panel LED.
+4. Ejecutar Yosys, nextpnr-himbaechel a 27 MHz y `gowin_pack`.
+
+Salida predeterminada: **`build/nano9k_ps2/soc_ps2_tang_nano_9k.fs`**.
+El firmware ELF, HEX y listado quedan en `build/nano9k_ps2/firmware/`;
+los registros de síntesis/ruteo y el informe temporal, en `build/nano9k_ps2/`.
+`NANO9K_BUILD_DIR` permite comprobar una construcción en una carpeta nueva
+sin borrar resultados anteriores.
+
+`NANO9K_OPEN_BIN` selecciona la carpeta de herramientas abiertas instalada.
+También se pueden ajustar `NANO9K_YOSYS`, `NANO9K_NEXTPNR` y `NANO9K_PACK`.
+Se necesita el compilador `riscv64-unknown-elf`, el conversor existente
+`../firmware/firmware_words_src/firmware_words` y la base de datos **GW1N-9C**.
+La instalación de ejemplo para GW2A/GW5A descrita más abajo no incluye por sí
+sola esa base de datos. No se ejecuta Gowin IDE ni `gw_sh` para este objetivo.
+
+### Pines y consola
+
+Asignaciones de `ps2_tang_nano_9k.cst`, en números de pin del FPGA:
+
+| Puerto | Pin | Nivel / función |
+|---|---:|---|
+| `clk27` | 52 | LVCMOS33; oscilador de 27 MHz |
+| `rst_n` | 4 | LVCMOS18; reset activo bajo |
+| `ps2_clk` | 25 | LVCMOS33; pull-up |
+| `ps2_dat` | 26 | LVCMOS33; pull-up |
+| `RXD` | 18 | Entrada de la FPGA desde el puente USB–UART |
+| `TXD` | 17 | Salida de la FPGA hacia el puente USB–UART |
+
+Consola: **57600 baudios, 8N1, sin control de flujo**. El puente verificado fue
+`SIPEED_JTAG_Debugger_FactoryAIOT_Pro`, interfaz `if01`, enumerada como
+`/dev/ttyUSB1`; comprobar la enumeración en cada conexión.
+
+Después de cargar SRAM, abrir/reconfigurar la consola y **pulsar y soltar
+reset**. El mensaje esperado empieza por `PS/2: prueba de pulsaciones`.
+En la prueba del 3 de diciembre se recibió texto legible después de reabrir
+el puerto y aplicar reset, con el mismo bitstream que antes. No se aisló cuál
+de esas dos acciones resolvió la decodificación inicial incorrecta.
+No abrir dos lectores sobre la UART simultáneamente.
+
+El [esquema oficial de Sipeed](https://dl.sipeed.com/fileList/TANG/Nano%209K/2_Schematic/Tang_Nano_9k_3672_Schematic.pdf)
+identifica TX en 17, RX en 18 y el oscilador FPGA de 27 MHz en 52.
+El cristal de 32 MHz del esquema pertenece al BL702, no a este reloj FPGA.
+
+### Registros y estado de prueba
+
+- `0x00480010`: bits A, B, Select, Start, Up, Down, Left y Right, de bit 0 a 7.
+- `0x00480014`: bit 0 = `count_done`, activo durante 30 ciclos. Alimenta la
+  petición de interrupción del CPU; no es un indicador persistente.
+- Ambos registros son de lectura. Las escrituras MMIO se ignoran y no
+  reconocen la interrupción. La API C está en `../firmware/c/libfemtorv/hwps2.c`.
+
+La prueba física de 2026-12-03 confirmó el arranque y los botones A, Select,
+Start, Up, Down, Left y Right: 719 bytes ASCII recibidos. **B (K/F2) quedó
+sin probar**, por decisión de continuar más adelante. No se validó una ISR;
+la aplicación de sondeo puede perder una pulsación completa que ocurra
+mientras imprime otro mensaje por UART.
+
+La generación desde `rtl` en una carpeta nueva produjo un bitstream idéntico
+al probado en placa y cumplió temporización a 27 MHz. En cargas posteriores
+no se reprodujo siempre el arranque legible por UART; esa verificación quedó
+aplazada por Carlos. No se considera resuelta la repetibilidad de la consola.
+
 ## 1. Función de cada herramienta
 
 | Herramienta | Función | Salida |

@@ -1,4 +1,4 @@
-OBJECTS =  microwait.o  milliwait.o  wait_cycles.o  femtorv32.o  uart.o cycles_32.o print.o printf.o hwmath.o
+OBJECTS =  microwait.o  milliwait.o  wait_cycles.o  femtorv32.o  uart.o cycles_32.o print.o printf.o hwmath.o hwps2.o
 #CROSS   = riscv64-unknown-elf
 CROSS   = riscv64-unknown-elf
 CC      = $(CROSS)-gcc
@@ -19,6 +19,7 @@ libfemtorv.a: $(OBJECTS)
 	$(RANLIB) $@	
 %.o: %.c
 	$(CC) $(CFLAGS) -c $<
+hwps2.o: include/peripheral_registers.h include/femtorv32.h
 %.o: %.S
 	$(AS) $(AFLAGS) -c $< -o $@
 clean:

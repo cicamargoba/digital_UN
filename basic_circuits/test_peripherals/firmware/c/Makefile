@@ -44,6 +44,23 @@ clean:
 .PHONY: clean
 
 PANEL_BUILD_DIR ?= build/panel
+PS2_BUILD_DIR ?= build/ps2
+PS2_CFLAGS = -std=c11 -Os -march=rv32i -mabi=ilp32 -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -msmall-data-limit=0 -mno-relax -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Ilibfemtorv/include
+
+.PHONY: ps2_firmware
+
+ps2_firmware: test_ps2.c ps2_start.S ps2_linker.ld libfemtorv/hwps2.c libfemtorv/print.c libfemtorv/uart.S libfemtorv/include/peripheral_registers.h libfemtorv/include/femtorv32.h
+	mkdir -p "$(PS2_BUILD_DIR)"
+	$(CC) $(PS2_CFLAGS) -c test_ps2.c -o "$(PS2_BUILD_DIR)/test_ps2.o"
+	$(CC) $(PS2_CFLAGS) -c libfemtorv/hwps2.c -o "$(PS2_BUILD_DIR)/hwps2.o"
+	$(CC) $(PS2_CFLAGS) -c libfemtorv/print.c -o "$(PS2_BUILD_DIR)/print.o"
+	$(AS) -march=rv32i -mabi=ilp32 -o "$(PS2_BUILD_DIR)/ps2_start.o" ps2_start.S
+	$(AS) -march=rv32i -mabi=ilp32 -Ilibfemtorv -o "$(PS2_BUILD_DIR)/uart.o" libfemtorv/uart.S
+	$(LD) -m elf32lriscv --no-relax --gc-sections --print-memory-usage -T ps2_linker.ld -Map "$(PS2_BUILD_DIR)/ps2.map" -o "$(PS2_BUILD_DIR)/ps2.elf" "$(PS2_BUILD_DIR)/ps2_start.o" "$(PS2_BUILD_DIR)/test_ps2.o" "$(PS2_BUILD_DIR)/hwps2.o" "$(PS2_BUILD_DIR)/print.o" "$(PS2_BUILD_DIR)/uart.o"
+	$(OBJDUMP) -d "$(PS2_BUILD_DIR)/ps2.elf" > "$(PS2_BUILD_DIR)/ps2.lst"
+	../firmware_words_src/firmware_words "$(PS2_BUILD_DIR)/ps2.elf" -ram 4096 -max_addr 4096 -out "$(PS2_BUILD_DIR)/firmware.hex"
+	cp "$(PS2_BUILD_DIR)/firmware.hex" ../../rtl/firmware.hex
+
 PANEL_FRAME_DELAY ?= 100000
 PANEL_CFLAGS = -std=c11 -Os -march=rv32i -mabi=ilp32 -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -msmall-data-limit=0 -mno-relax -ffunction-sections -fdata-sections -Wall -Wextra
 

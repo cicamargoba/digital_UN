@@ -65,6 +65,18 @@ COMM_OBJS+= cores/test/mult/lsr_mult.v
 COMM_OBJS+= cores/test/mult/control_mult2.v
 COMM_OBJS+= cores/test/mult/rsr.v
 
+PS2_DIR = cores/ps2
+PS2_OBJS = perip_ps2.v
+PS2_OBJS += PS2_flujo_verilog/PS2_FLUJO.v
+PS2_OBJS += PS2_flujo_verilog/controlPS2_FLUJO.v
+PS2_OBJS += PS2_flujo_verilog/datapathPS2_FLUJO.v
+PS2_OBJS += Recepcion_verilog/RX_PS2.v
+PS2_OBJS += Recepcion_verilog/controlRX_PS2.v
+PS2_OBJS += Recepcion_verilog/datapathRX_PS2.v
+PS2_OBJS += IdentificarTrama_verilog/ID_trama.v
+PS2_OBJS += salida_nes_verilog/salida_nes.v
+COMM_OBJS += $(addprefix $(PS2_DIR)/,$(PS2_OBJS))
+
 LED_PANEL_DIR = cores/Led_panel_AI_12bpp
 LED_PANEL_OBJS = perip_led_panel.v led_panel_4k.v ctrl_lp4k.v count.v memory_V2.v comp.v lsr_led.v mux_led.v
 LED_PANEL_OBJS += text_ram.v font_rom.v text_palette.v text_color.v text_memory.v text_mix.v text_overlay.v
@@ -367,6 +379,32 @@ configure_tang_primer_25k: build_tang_primer_25k
 	openFPGALoader --board tangprimer25k --ftdi-serial "$(PRIMER_FTDI_SERIAL)" --bitstream $(PRIMER_BUILD_DIR)/$(TOP).fs
 
 EQ144_OPEN_BIN ?= $(PRIMER_OPEN_BIN)
+NANO9K_OPEN_BIN ?= /Work/CAD/oss-cad-suite/bin
+NANO9K_YOSYS ?= $(NANO9K_OPEN_BIN)/yosys
+NANO9K_NEXTPNR ?= $(NANO9K_OPEN_BIN)/nextpnr-himbaechel
+NANO9K_PACK ?= $(NANO9K_OPEN_BIN)/gowin_pack
+NANO9K_BUILD_DIR ?= $(BUILD_DIR)/nano9k_ps2
+NANO9K_TOP = soc_ps2_tang_nano_9k
+NANO9K_DEVICE = GW1NR-LV9QN88PC6/I5
+NANO9K_FAMILY = GW1N-9C
+NANO9K_CST = ps2_tang_nano_9k.cst
+NANO9K_SOURCES = $(abspath $(COMM_OBJS) $(NANO9K_TOP).v)
+NANO9K_FW_DIR = $(abspath $(NANO9K_BUILD_DIR)/firmware)
+
+.PHONY: build_tang_nano_9k_ps2 configure_tang_nano_9k_ps2
+
+build_tang_nano_9k_ps2: $(COMM_OBJS) $(NANO9K_TOP).v $(NANO9K_CST)
+	mkdir -p "$(NANO9K_BUILD_DIR)"
+	$(MAKE) -C ../firmware/c ps2_firmware PS2_BUILD_DIR="$(NANO9K_FW_DIR)"
+	cp firmware.hex "$(NANO9K_BUILD_DIR)/firmware.hex"
+	@for file in $(LED_PANEL_MEM_FILES); do cp "$(LED_PANEL_DIR)/$$file" "$(NANO9K_BUILD_DIR)/$$file"; done
+	cd "$(NANO9K_BUILD_DIR)" && "$(NANO9K_YOSYS)" -Q -T -q -l $(NANO9K_TOP)_synth.log -p 'read_verilog $(NANO9K_SOURCES); synth_gowin -top $(NANO9K_TOP) -json $(NANO9K_TOP)_synth.json; check -assert'
+	"$(NANO9K_NEXTPNR)" --device $(NANO9K_DEVICE) --top $(NANO9K_TOP) --json $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_synth.json --write $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_pnr.json --freq 27 --vopt family=$(NANO9K_FAMILY) --vopt cst=$(NANO9K_CST) --seed 1 --report $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_report.json --log $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_pnr.log
+	"$(NANO9K_PACK)" -d $(NANO9K_FAMILY) -o $(NANO9K_BUILD_DIR)/$(NANO9K_TOP).fs $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_pnr.json
+
+configure_tang_nano_9k_ps2: build_tang_nano_9k_ps2
+	openFPGALoader --board tangnano9k --write-sram --bitstream $(NANO9K_BUILD_DIR)/$(NANO9K_TOP).fs
+
 EQ144_YOSYS ?= yosys
 EQ144_NEXTPNR ?= $(EQ144_OPEN_BIN)/nextpnr-himbaechel
 EQ144_PACK ?= $(EQ144_OPEN_BIN)/gowin_pack

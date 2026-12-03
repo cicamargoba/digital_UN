@@ -10,7 +10,7 @@
  * volatile obliga al compilador a realizar los accesos al hardware;
  * no genera esperas, pulsos, sincronizacion ni reconocimiento automatico.
  *
- * UART y panel estan instanciados en el SoC de prueba actual.
+ * UART, panel y PS/2 estan instanciados en el SoC de prueba actual.
  * Tener una direccion reservada NO significa que el periferico exista:
  * multiplicador y conversiones BCD estan deshabilitados en SOC.v;
  * sqrt, divisor y dpRAM tampoco tienen una instancia activa en ese SoC.
@@ -175,6 +175,31 @@
  * No escribe hardware: write_sprite(1u, descriptor) escribe ese dato
  * en el slot 1. Slot y patron son indices independientes.
  * Un descriptor cero deshabilita el slot; la imagen de fondo permanece.
+ */
+
+/* PS/2: recepcion de teclado y estado de ocho botones NES.
+ * PS2_BUTTONS y PS2_DONE son offsets en bytes; usar ps2[OFFSET/4].
+ * Ambos registros son de solo lectura: el RTL ignora las escrituras.
+ * Leer o escribir DONE no reconoce ni borra la interrupcion.
+ */
+#define PS2_BASE 0x00480000u
+#define PS2_BUTTONS 0x10u /* R: [7:0], 1=presionado, 0=soltado. */
+#define PS2_DONE 0x14u    /* R: [0], count_done del flujo PS/2. */
+#define PS2_BUTTONS_MASK 0xffu
+#define PS2_DONE_MASK 0x01u
+#define PS2_BUTTON_A (1u << 0)
+#define PS2_BUTTON_B (1u << 1)
+#define PS2_BUTTON_SELECT (1u << 2)
+#define PS2_BUTTON_START (1u << 3)
+#define PS2_BUTTON_UP (1u << 4)
+#define PS2_BUTTON_DOWN (1u << 5)
+#define PS2_BUTTON_LEFT (1u << 6)
+#define PS2_BUTTON_RIGHT (1u << 7)
+
+/* DONE dura 30 ciclos del reloj del sistema y genera interrupt_request.
+ * No es un indicador persistente de dato pendiente: al entrar en la ISR
+ * puede haber vuelto a cero. El estado de botones permanece disponible.
+ * Este periferico no implementa transmision de comandos al teclado.
  */
 
 #endif

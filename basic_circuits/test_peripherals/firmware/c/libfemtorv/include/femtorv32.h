@@ -62,4 +62,11 @@ extern uint32_t hw_mult(uint16_t a, uint16_t b);  /* 16x16 -> 32 */
 extern uint16_t hw_div(uint16_t a, uint16_t b);   /* 16/16 -> quotient */
 extern uint16_t hw_sqrt(uint16_t a);              /* sqrt(16) -> 16 */
 
+/* PS/2: offsets en bytes definidos en peripheral_registers.h. */
+extern uint32_t hw_ps2_read(uint32_t offset);
+/* Acceso MMIO de escritura; el RTL actual lo ignora, incluso sobre DONE. */
+extern void hw_ps2_write(uint32_t offset, uint32_t value);
+extern uint8_t hw_ps2_buttons(void);
+extern uint8_t hw_ps2_done(void);
+
 #endif
