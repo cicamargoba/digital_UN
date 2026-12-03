@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="es" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integración de un periférico en FemtoRV32</title>
+<style>
+/* Layout: cabecera con escenas → lienzo SVG (hoja de esquemático) → panel de narración y controles → traza de simulación */
+:root{
+  --paper:#f2f4f7; --sheet:#fbfcfd; --grid:#e4e8ee; --ink:#1b2231; --muted:#5a6477; --line:#2b3346;
+  --accent:#2c56c9; --on:#d9381e; --sig:#a8296a; --pill:#ffffff;
+  --f-gray:#c9cbcf; --f-pink:#fbbccb; --f-lblue:#acd8e6; --f-lav:#e4e6f8; --f-white:#ffffff; --f-yellow:#fff04a; --f-green:#98ec92;
+  --f-reg:#f8898a; --f-sum:#e4e6f8; --f-cnt:#6cb83a; --f-cmpy:#fdf9a8; --f-ctrl:#fbf6c9;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --paper:#0f141c; --sheet:#141a24; --grid:#1d2533; --ink:#e3e8f1; --muted:#97a3b8; --line:#c5cede;
+  --accent:#7ea4ff; --on:#ff6a4d; --sig:#ff86c2; --pill:#141a24;
+  --f-gray:#454a54; --f-pink:#74344c; --f-lblue:#22556a; --f-lav:#383b5a; --f-white:#1b2230; --f-yellow:#6a6114; --f-green:#2a672b;
+  --f-reg:#843333; --f-sum:#383b5a; --f-cnt:#2f6417; --f-cmpy:#57531f; --f-ctrl:#3d3a1c; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --paper:#0f141c; --sheet:#141a24; --grid:#1d2533; --ink:#e3e8f1; --muted:#97a3b8; --line:#c5cede;
+  --accent:#7ea4ff; --on:#ff6a4d; --sig:#ff86c2; --pill:#141a24;
+  --f-gray:#454a54; --f-pink:#74344c; --f-lblue:#22556a; --f-lav:#383b5a; --f-white:#1b2230; --f-yellow:#6a6114; --f-green:#2a672b;
+  --f-reg:#843333; --f-sum:#383b5a; --f-cnt:#2f6417; --f-cmpy:#57531f; --f-ctrl:#3d3a1c; color-scheme:dark }
+
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 32px;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+h1{font-family:var(--cond);font-weight:700;font-size:clamp(24px,3.2vw,34px);margin:0;letter-spacing:.01em;text-wrap:balance}
+.sub{margin:2px 0 0;color:var(--muted);font-family:var(--mono);font-size:12.5px}
+.scenes{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.scenes button{font:500 12.5px var(--mono);color:var(--muted);background:transparent;border:1px solid var(--grid);border-radius:4px;padding:5px 9px;cursor:pointer}
+.scenes button[aria-current="true"]{color:var(--sheet);background:var(--ink);border-color:var(--ink)}
+.scenes button:focus-visible,.ctl button:focus-visible,.sim input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stagewrap{overflow-x:auto;background:var(--sheet);border:1px solid var(--grid);border-radius:6px;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+#stage{display:block;width:100%;min-width:820px;height:auto}
+.panel{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 28px;align-items:start}
+@media (max-width:760px){.panel{grid-template-columns:minmax(0,1fr)}}
+.eyebrow{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0}
+.panel h2{font-family:var(--cond);font-weight:700;font-size:22px;margin:2px 0 6px;text-wrap:balance}
+.panel p{margin:0;max-width:68ch}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl button{font:600 14px var(--sans);border:1px solid var(--line);background:var(--sheet);color:var(--ink);border-radius:4px;padding:8px 14px;cursor:pointer;min-height:40px}
+.ctl button.primary{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
+.ctl button:disabled{opacity:.4;cursor:default}
+.count{font:12.5px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;width:100%}
+[hidden]{display:none!important}
+.sim{display:grid;gap:10px;border-top:1px solid var(--grid);padding-top:14px}
+.sim .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.sim label{font:500 13px var(--mono)}
+.sim input{width:64px;font:15px var(--mono);padding:5px 6px;border:1px solid var(--line);border-radius:4px;background:var(--sheet);color:var(--ink)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;font:13px var(--mono);font-variant-numeric:tabular-nums;min-width:640px;width:100%}
+th,td{text-align:left;padding:4px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+tr.cur td{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.hint{font:12.5px var(--mono);color:var(--muted)}
+
+svg text{font-family:var(--sans);font-size:14px;fill:var(--ink)}
+svg .b{font-weight:600}
+svg .mono{font-family:var(--mono)}
+svg .sm{font-size:11.5px}
+svg .lbl{font-family:var(--mono);font-size:11.5px;fill:var(--muted)}
+svg .sig{fill:var(--sig);font-family:var(--mono);font-size:12px}
+svg .ttl{font-family:var(--cond);font-weight:700;font-size:15px}
+svg .port{font-family:var(--mono);font-size:11px;fill:var(--ink)}
+svg .ann{font-family:var(--mono);font-size:11.5px;fill:var(--on);font-weight:600}
+svg .one{fill:var(--on);font-weight:600}
+.w,.t{fill:none;stroke:var(--line);stroke-width:1.6}
+.bus{fill:none;stroke:var(--line);stroke-width:3}
+.shape{stroke:var(--line);stroke-width:2}
+.f-gray{fill:var(--f-gray)} .f-pink{fill:var(--f-pink)} .f-lblue{fill:var(--f-lblue)} .f-lav{fill:var(--f-lav)}
+.f-white{fill:var(--f-white)} .f-yellow{fill:var(--f-yellow)} .f-green{fill:var(--f-green)} .f-reg{fill:var(--f-reg)}
+.f-sum{fill:var(--f-sum)} .f-cnt{fill:var(--f-cnt)} .f-cmpy{fill:var(--f-cmpy)} .f-ctrl{fill:var(--f-ctrl)}
+.ahp{fill:var(--line)} .ahm{fill:var(--accent)}
+.map{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-dasharray:6 5;animation:flow 1.1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-22}}
+.pill rect{fill:var(--pill);stroke:var(--on);stroke-width:1.4}
+.pill text{font-family:var(--mono);font-size:11.5px;fill:var(--on);font-weight:600}
+.pill .opx{fill:var(--ink);font-weight:400}
+.pill.in rect{stroke:var(--sig)} .pill.in text{fill:var(--sig)}
+.pill.none rect{stroke:var(--muted);stroke-dasharray:3 3} .pill.none text{fill:var(--muted)}
+.el{opacity:0;transition:opacity .55s ease;pointer-events:none}
+.el.on{opacity:1}
+.hl .shape{stroke:var(--accent);stroke-width:4}
+text.hl{fill:var(--accent)!important;font-weight:700}
+.tr.hl path{stroke:var(--accent);stroke-width:3}
+.tr.hl text{fill:var(--accent);font-weight:700}
+text.act{fill:var(--on)!important;font-weight:700}
+.state.active .shape{stroke:var(--on);stroke-width:5}
+#fsm{transition:transform 1s cubic-bezier(.6,0,.2,1),opacity .55s ease}
+#fsm.collapsed{transform:translate(-201px,137px) scale(.54)}
+@media (prefers-reduced-motion:reduce){ .el,#fsm{transition:none} .map{animation:none} }
+
+:root{--c-regc:#c9f6fb;--c-rowc:#fdfbd6;--acc2:#2f5fa8;--grn:#0e7d12;--org:#ef7d1a;--wrc:#1f8a6a;--adc:#8b1010;--c-cpu:#e6ebf3;--c-dec:#d2e6f5;--c-mult:#b6c7de;--c-mux:#e6e4fb;--tag:#fff4cc;--actc:#d9381e;--pbox:#8a96ab}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--c-regc:#1f4b55;--c-rowc:#3f3b1d;--acc2:#7ea4ff;--grn:#4fd17a;--org:#f0a45a;--wrc:#5fd3b0;--adc:#ff7a7a;--c-cpu:#232a36;--c-dec:#21405a;--c-mult:#2c3e5c;--c-mux:#363a5a;--tag:#4a3f12;--actc:#ff6a4d;--pbox:#6b7891}}
+:root[data-theme="dark"]{--c-regc:#1f4b55;--c-rowc:#3f3b1d;--acc2:#7ea4ff;--grn:#4fd17a;--org:#f0a45a;--wrc:#5fd3b0;--adc:#ff7a7a;--c-cpu:#232a36;--c-dec:#21405a;--c-mult:#2c3e5c;--c-mux:#363a5a;--tag:#4a3f12;--actc:#ff6a4d;--pbox:#6b7891}
+.c-cpu{fill:var(--c-cpu)} .c-dec{fill:var(--c-dec)} .c-mult{fill:var(--c-mult)} .c-mux{fill:var(--c-mux)} .c-reg{fill:var(--c-regc)} .c-row{fill:var(--c-rowc)} .c-gate{fill:var(--sheet)}
+.w2{fill:none;stroke:var(--acc2);stroke-width:2.2} .bus.g,.w.g{stroke:var(--grn)} .bus.o,.w.o{stroke:var(--org)} .w.t{stroke:var(--wrc)} .bus.r{stroke:var(--adc)}
+svg .dinc{fill:var(--grn)} svg .wrc{fill:var(--wrc)} svg .adc{fill:var(--adc)} svg .outc{fill:var(--org)}
+.gate{fill:var(--sheet)} .tag{fill:var(--tag);stroke:var(--line);stroke-width:1} svg .tagt{font-family:var(--mono);font-size:10.5px;font-weight:600}
+.pbox{fill:none;stroke:var(--pbox);stroke-width:1.4;stroke-dasharray:6 4} svg .pboxt{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+svg .xs{font-size:10.5px} svg .mut{fill:var(--muted)} svg .val{fill:var(--accent)} svg .multt{font-size:16px}
+.act > path{stroke-width:5!important;filter:drop-shadow(0 0 4px var(--actc))}
+#W-hw.running > g:not(.act):not(#W-mult):not(#W-tbl):not(#W-regbox):not(#W-muxbox){opacity:.22}
+#W-hw.running #W-tbl > g:not(.act){opacity:.3}
+#W-hw > g{transition:opacity .3s ease}
+.act > text.lbl{font-weight:700;text-decoration:underline}
+g.act .shape{stroke:var(--actc);stroke-width:3}
+text.act{fill:var(--actc)!important;font-weight:700}
+.leftcol{display:grid;gap:10px;min-width:0}
+.stage2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:14px;align-items:start}
+@media (max-width:980px){.stage2{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--sheet);border:1px solid var(--grid);border-radius:6px}
+.hwwrap{padding:8px;overflow-x:auto} #W-hw{display:block;width:100%;min-width:720px;height:auto}
+.codecol{display:grid;gap:10px;min-width:0} .codecol .card{min-width:0;overflow:hidden}
+.regs{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 12px;font:12.5px var(--mono);font-variant-numeric:tabular-nums}
+.regs b{color:var(--muted);font-weight:600}
+.regs .cur{width:100%;color:var(--accent);font-weight:600}
+.filetab{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid var(--grid);font:600 12.5px var(--mono)}
+.filetab span:last-child{font-weight:500;color:var(--muted)}
+.code{margin:0;padding:6px 0;font:11.5px/1.5 var(--mono);background:var(--paper);overflow:auto;border-radius:0 0 6px 6px}
+.code .ln{display:block;white-space:pre;padding-right:10px}
+.code .ln::before{content:attr(data-n);display:inline-block;width:2.6em;padding-right:.8em;text-align:right;color:var(--muted);opacity:.6}
+.code .ln.hl{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.code .kw{color:#7b2ec2;font-weight:600} .code .num{color:#b5520c} .code .dir{color:#1f7a5a;font-weight:600}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .code .kw{color:#c39bff} :root:not([data-theme="light"]) .code .num{color:#f0a45a} :root:not([data-theme="light"]) .code .dir{color:#5fd3a5}}
+:root[data-theme="dark"] .code .kw{color:#c39bff} :root[data-theme="dark"] .code .num{color:#f0a45a} :root[data-theme="dark"] .code .dir{color:#5fd3a5}
+.view{display:none} .view.on{display:block}
+.tbl{width:100%;border-collapse:collapse;font:13px var(--mono)}
+.tbl th,.tbl td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+.tbl th{color:var(--muted);font-weight:600}
+.tbl tr.hl td{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.tblwrap{overflow-x:auto}
+.wtag{color:#1f8a4c;font-weight:600} .rtag{color:#c2670f;font-weight:600}
+
+
+/* Layout: cabecera con escenas → lienzo SVG (hoja de esquemático) → panel de narración y controles → traza de simulación */
+:root{
+  --paper:#f2f4f7; --sheet:#fbfcfd; --grid:#e4e8ee; --ink:#1b2231; --muted:#5a6477; --line:#2b3346;
+  --accent:#2c56c9; --on:#d9381e; --sig:#a8296a; --pill:#ffffff;
+  --f-gray:#c9cbcf; --f-pink:#fbbccb; --f-lblue:#acd8e6; --f-lav:#e4e6f8; --f-white:#ffffff; --f-yellow:#fff04a; --f-green:#98ec92;
+  --f-reg:#f8898a; --f-sum:#e4e6f8; --f-cnt:#6cb83a; --f-cmpy:#fdf9a8; --f-ctrl:#fbf6c9;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --paper:#0f141c; --sheet:#141a24; --grid:#1d2533; --ink:#e3e8f1; --muted:#97a3b8; --line:#c5cede;
+  --accent:#7ea4ff; --on:#ff6a4d; --sig:#ff86c2; --pill:#141a24;
+  --f-gray:#454a54; --f-pink:#74344c; --f-lblue:#22556a; --f-lav:#383b5a; --f-white:#1b2230; --f-yellow:#6a6114; --f-green:#2a672b;
+  --f-reg:#843333; --f-sum:#383b5a; --f-cnt:#2f6417; --f-cmpy:#57531f; --f-ctrl:#3d3a1c; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --paper:#0f141c; --sheet:#141a24; --grid:#1d2533; --ink:#e3e8f1; --muted:#97a3b8; --line:#c5cede;
+  --accent:#7ea4ff; --on:#ff6a4d; --sig:#ff86c2; --pill:#141a24;
+  --f-gray:#454a54; --f-pink:#74344c; --f-lblue:#22556a; --f-lav:#383b5a; --f-white:#1b2230; --f-yellow:#6a6114; --f-green:#2a672b;
+  --f-reg:#843333; --f-sum:#383b5a; --f-cnt:#2f6417; --f-cmpy:#57531f; --f-ctrl:#3d3a1c; color-scheme:dark }
+
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 32px;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+h1{font-family:var(--cond);font-weight:700;font-size:clamp(24px,3.2vw,34px);margin:0;letter-spacing:.01em;text-wrap:balance}
+.sub{margin:2px 0 0;color:var(--muted);font-family:var(--mono);font-size:12.5px}
+.scenes{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.scenes button{font:500 12.5px var(--mono);color:var(--muted);background:transparent;border:1px solid var(--grid);border-radius:4px;padding:5px 9px;cursor:pointer}
+.scenes button[aria-current="true"]{color:var(--sheet);background:var(--ink);border-color:var(--ink)}
+.scenes button:focus-visible,.ctl button:focus-visible,.sim input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stagewrap{overflow-x:auto;background:var(--sheet);border:1px solid var(--grid);border-radius:6px;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+#stage{display:block;width:100%;min-width:820px;height:auto}
+.panel{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 28px;align-items:start}
+@media (max-width:760px){.panel{grid-template-columns:minmax(0,1fr)}}
+.eyebrow{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0}
+.panel h2{font-family:var(--cond);font-weight:700;font-size:22px;margin:2px 0 6px;text-wrap:balance}
+.panel p{margin:0;max-width:68ch}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl button{font:600 14px var(--sans);border:1px solid var(--line);background:var(--sheet);color:var(--ink);border-radius:4px;padding:8px 14px;cursor:pointer;min-height:40px}
+.ctl button.primary{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
+.ctl button:disabled{opacity:.4;cursor:default}
+.count{font:12.5px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;width:100%}
+[hidden]{display:none!important}
+.sim{display:grid;gap:10px;border-top:1px solid var(--grid);padding-top:14px}
+.sim .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.sim label{font:500 13px var(--mono)}
+.sim input{width:64px;font:15px var(--mono);padding:5px 6px;border:1px solid var(--line);border-radius:4px;background:var(--sheet);color:var(--ink)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;font:13px var(--mono);font-variant-numeric:tabular-nums;min-width:640px;width:100%}
+th,td{text-align:left;padding:4px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+tr.cur td{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.hint{font:12.5px var(--mono);color:var(--muted)}
+
+svg text{font-family:var(--sans);font-size:14px;fill:var(--ink)}
+svg .b{font-weight:600}
+svg .mono{font-family:var(--mono)}
+svg .sm{font-size:11.5px}
+svg .lbl{font-family:var(--mono);font-size:11.5px;fill:var(--muted)}
+svg .sig{fill:var(--sig);font-family:var(--mono);font-size:12px}
+svg .ttl{font-family:var(--cond);font-weight:700;font-size:15px}
+svg .port{font-family:var(--mono);font-size:11px;fill:var(--ink)}
+svg .ann{font-family:var(--mono);font-size:11.5px;fill:var(--on);font-weight:600}
+svg .one{fill:var(--on);font-weight:600}
+.w,.t{fill:none;stroke:var(--line);stroke-width:1.6}
+.bus{fill:none;stroke:var(--line);stroke-width:3}
+.shape{stroke:var(--line);stroke-width:2}
+.f-gray{fill:var(--f-gray)} .f-pink{fill:var(--f-pink)} .f-lblue{fill:var(--f-lblue)} .f-lav{fill:var(--f-lav)}
+.f-white{fill:var(--f-white)} .f-yellow{fill:var(--f-yellow)} .f-green{fill:var(--f-green)} .f-reg{fill:var(--f-reg)}
+.f-sum{fill:var(--f-sum)} .f-cnt{fill:var(--f-cnt)} .f-cmpy{fill:var(--f-cmpy)} .f-ctrl{fill:var(--f-ctrl)}
+.ahp{fill:var(--line)} .ahm{fill:var(--accent)}
+.map{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-dasharray:6 5;animation:flow 1.1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-22}}
+.pill rect{fill:var(--pill);stroke:var(--on);stroke-width:1.4}
+.pill text{font-family:var(--mono);font-size:11.5px;fill:var(--on);font-weight:600}
+.pill .opx{fill:var(--ink);font-weight:400}
+.pill.in rect{stroke:var(--sig)} .pill.in text{fill:var(--sig)}
+.pill.none rect{stroke:var(--muted);stroke-dasharray:3 3} .pill.none text{fill:var(--muted)}
+.el{opacity:0;transition:opacity .55s ease;pointer-events:none}
+.el.on{opacity:1}
+.hl .shape{stroke:var(--accent);stroke-width:4}
+text.hl{fill:var(--accent)!important;font-weight:700}
+.tr.hl path{stroke:var(--accent);stroke-width:3}
+.tr.hl text{fill:var(--accent);font-weight:700}
+text.act{fill:var(--on)!important;font-weight:700}
+.state.active .shape{stroke:var(--on);stroke-width:5}
+#fsm{transition:transform 1s cubic-bezier(.6,0,.2,1),opacity .55s ease}
+#fsm.collapsed{transform:translate(-201px,137px) scale(.54)}
+@media (prefers-reduced-motion:reduce){ .el,#fsm{transition:none} .map{animation:none} }
+
+:root{--c-regc:#c9f6fb;--c-rowc:#fdfbd6;--acc2:#2f5fa8;--grn:#0e7d12;--org:#ef7d1a;--wrc:#1f8a6a;--adc:#8b1010;--c-cpu:#e6ebf3;--c-dec:#d2e6f5;--c-mult:#b6c7de;--c-mux:#e6e4fb;--tag:#fff4cc;--actc:#d9381e;--pbox:#8a96ab}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){--c-regc:#1f4b55;--c-rowc:#3f3b1d;--acc2:#7ea4ff;--grn:#4fd17a;--org:#f0a45a;--wrc:#5fd3b0;--adc:#ff7a7a;--c-cpu:#232a36;--c-dec:#21405a;--c-mult:#2c3e5c;--c-mux:#363a5a;--tag:#4a3f12;--actc:#ff6a4d;--pbox:#6b7891}}
+:root[data-theme="dark"]{--c-regc:#1f4b55;--c-rowc:#3f3b1d;--acc2:#7ea4ff;--grn:#4fd17a;--org:#f0a45a;--wrc:#5fd3b0;--adc:#ff7a7a;--c-cpu:#232a36;--c-dec:#21405a;--c-mult:#2c3e5c;--c-mux:#363a5a;--tag:#4a3f12;--actc:#ff6a4d;--pbox:#6b7891}
+.c-cpu{fill:var(--c-cpu)} .c-dec{fill:var(--c-dec)} .c-mult{fill:var(--c-mult)} .c-mux{fill:var(--c-mux)} .c-reg{fill:var(--c-regc)} .c-row{fill:var(--c-rowc)} .c-gate{fill:var(--sheet)}
+.w2{fill:none;stroke:var(--acc2);stroke-width:2.2} .bus.g,.w.g{stroke:var(--grn)} .bus.o,.w.o{stroke:var(--org)} .w.t{stroke:var(--wrc)} .bus.r{stroke:var(--adc)}
+svg .dinc{fill:var(--grn)} svg .wrc{fill:var(--wrc)} svg .adc{fill:var(--adc)} svg .outc{fill:var(--org)}
+.gate{fill:var(--sheet)} .tag{fill:var(--tag);stroke:var(--line);stroke-width:1} svg .tagt{font-family:var(--mono);font-size:10.5px;font-weight:600}
+.pbox{fill:none;stroke:var(--pbox);stroke-width:1.4;stroke-dasharray:6 4} svg .pboxt{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+svg .xs{font-size:10.5px} svg .mut{fill:var(--muted)} svg .val{fill:var(--accent)} svg .multt{font-size:16px}
+.act > path{stroke-width:5!important;filter:drop-shadow(0 0 4px var(--actc))}
+#W-hw.running > g:not(.act):not(#W-mult):not(#W-tbl):not(#W-regbox):not(#W-muxbox){opacity:.22}
+#W-hw.running #W-tbl > g:not(.act){opacity:.3}
+#W-hw > g{transition:opacity .3s ease}
+.act > text.lbl{font-weight:700;text-decoration:underline}
+g.act .shape{stroke:var(--actc);stroke-width:3}
+text.act{fill:var(--actc)!important;font-weight:700}
+.leftcol{display:grid;gap:10px;min-width:0}
+.stage2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:14px;align-items:start}
+@media (max-width:980px){.stage2{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--sheet);border:1px solid var(--grid);border-radius:6px}
+.hwwrap{padding:8px;overflow-x:auto} #W-hw{display:block;width:100%;min-width:720px;height:auto}
+.codecol{display:grid;gap:10px;min-width:0} .codecol .card{min-width:0;overflow:hidden}
+.regs{display:flex;flex-wrap:wrap;gap:4px 14px;padding:8px 12px;font:12.5px var(--mono);font-variant-numeric:tabular-nums}
+.regs b{color:var(--muted);font-weight:600}
+.regs .cur{width:100%;color:var(--accent);font-weight:600}
+.filetab{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid var(--grid);font:600 12.5px var(--mono)}
+.filetab span:last-child{font-weight:500;color:var(--muted)}
+.code{margin:0;padding:6px 0;font:11.5px/1.5 var(--mono);background:var(--paper);overflow:auto;border-radius:0 0 6px 6px}
+.code .ln{display:block;white-space:pre;padding-right:10px}
+.code .ln::before{content:attr(data-n);display:inline-block;width:2.6em;padding-right:.8em;text-align:right;color:var(--muted);opacity:.6}
+.code .ln.hl{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.code .kw{color:#7b2ec2;font-weight:600} .code .num{color:#b5520c} .code .dir{color:#1f7a5a;font-weight:600}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .code .kw{color:#c39bff} :root:not([data-theme="light"]) .code .num{color:#f0a45a} :root:not([data-theme="light"]) .code .dir{color:#5fd3a5}}
+:root[data-theme="dark"] .code .kw{color:#c39bff} :root[data-theme="dark"] .code .num{color:#f0a45a} :root[data-theme="dark"] .code .dir{color:#5fd3a5}
+.view{display:none} .view.on{display:block}
+.tbl{width:100%;border-collapse:collapse;font:13px var(--mono)}
+.tbl th,.tbl td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+.tbl th{color:var(--muted);font-weight:600}
+.tbl tr.hl td{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.tblwrap{overflow-x:auto}
+.wtag{color:#1f8a4c;font-weight:600} .rtag{color:#c2670f;font-weight:600}
+
+.c-cpu2{fill:#fdfbd0} .c-blk{fill:#e6e6fa} .c-map{fill:#2a9d96} .c-uartm{fill:#8cc8f5} .c-ramm{fill:#fdfbd6} .c-mapbg{fill:#e2e2e2}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .c-cpu2{fill:#45421f} :root:not([data-theme="light"]) .c-blk{fill:#2c2f4a} :root:not([data-theme="light"]) .c-map{fill:#1f6e69} :root:not([data-theme="light"]) .c-uartm{fill:#2b5b80} :root:not([data-theme="light"]) .c-ramm{fill:#3f3b1d} :root:not([data-theme="light"]) .c-mapbg{fill:#262c37}}
+:root[data-theme="dark"] .c-cpu2{fill:#45421f} :root[data-theme="dark"] .c-blk{fill:#2c2f4a} :root[data-theme="dark"] .c-map{fill:#1f6e69} :root[data-theme="dark"] .c-uartm{fill:#2b5b80} :root[data-theme="dark"] .c-ramm{fill:#3f3b1d} :root[data-theme="dark"] .c-mapbg{fill:#262c37}
+.bus.bl,.w.bl{stroke:#1f3fd6} svg .rdc{fill:#1f3fd6}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .bus.bl{stroke:#7ea4ff} }
+:root[data-theme="dark"] .bus.bl{stroke:#7ea4ff}
+.w.or,.bus.or{stroke:var(--org)}
+svg .mapt{font-family:var(--sans);font-size:13px;font-weight:600;fill:#ffffff}
+svg .mapa{font-family:var(--mono);font-size:11.5px;font-weight:600}
+svg .mapf{font-family:var(--mono);font-size:9.5px;fill:var(--muted)}
+.dim{opacity:.13!important}
+#focus{display:block;width:100%;height:auto} #focus[hidden]{display:none!important}
+#S-soc g{transition:opacity .35s ease}
+.act > path{stroke-width:5!important;filter:drop-shadow(0 0 4px var(--actc))}
+g.act > rect.shape, g.act > polygon.shape{stroke:var(--actc);stroke-width:3}
+.socbox{fill:none;stroke:var(--pbox);stroke-width:1.2;stroke-dasharray:3 3}
+svg .mapdark{fill:var(--ink)}
+
+.gone{opacity:0!important;pointer-events:none}
+.c-regc2{fill:#c9f6fb} .c-rowc2{fill:#fdfbd6}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .c-regc2{fill:#1f4b55} :root:not([data-theme="light"]) .c-rowc2{fill:#3f3b1d} }
+:root[data-theme="dark"] .c-regc2{fill:#1f4b55} :root[data-theme="dark"] .c-rowc2{fill:#3f3b1d}
+#S-soc g{transition:opacity .7s ease}
+
+.mmap{display:grid;gap:4px;padding:8px}
+.mrow{display:grid;grid-template-columns:76px minmax(0,1fr);gap:0 10px;align-items:center;padding:5px 8px;border-radius:3px;border:2px solid transparent;transition:opacity .35s ease}
+.mrow .mname{grid-row:span 2;font:600 13px var(--sans);text-align:center;padding:6px 0;border-radius:2px;color:#fff;background:#2a9d96}
+.mrow.uart .mname{background:#5aa9e6} .mrow.ram .mname{background:#fdfbd6;color:#1b2231;border:1px solid var(--line)}
+.mrow .maddr{font:600 12.5px var(--mono)} .mrow .mfile{font:11px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.mrow.act{border-color:var(--actc);background:color-mix(in srgb,var(--actc) 8%,transparent)}
+.mrow.dim{opacity:.18!important}
+
+/* Same page structure, SVGs and controls as the two reference documents. */
+body{margin:0} .wrap{max-width:1360px} .card,.stagewrap,button,.code,.mrow,.mname{border-radius:0!important}
+.stage2{grid-template-columns:minmax(0,1fr) minmax(0,410px)}
+.scenes button[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.scenes button{border-top:3px solid var(--step-color)}
+.act>path{filter:none!important}.c-reg{fill:#d4edf2}.c-row{fill:#f3edcf}
+.code .ln.hl{background:var(--step-soft)}.filetab{overflow-wrap:anywhere;display:block}.filetab a{color:var(--accent);font-size:11px}
+.locations{padding:8px 12px;font-size:12px;background:var(--step-soft)}.locations ul{margin:6px 0;padding-left:17px}.locations li{margin:5px 0}.locations a,.files a,.refs a{color:var(--accent)}
+.files{padding:8px 12px;font:11px/1.6 var(--mono);overflow-wrap:anywhere}.files ul{margin:4px 0;padding-left:16px}.files li{margin:5px 0}
+.source-caption{padding:8px 12px;font:12px/1.5 var(--mono);border-top:1px solid var(--grid);color:var(--muted)}
+.source-caption a{color:var(--accent)}.links{font-size:12px;display:flex;gap:18px;flex-wrap:wrap}
+.code{max-height:410px}.panel{border-top:1px solid var(--grid);padding-top:15px}.panel p+p{margin-top:10px}
+.caution{font-size:13px;background:#f5efdd;border-left:3px solid #a18a4e;padding:9px 12px;margin-top:10px!important}.caution:empty{display:none}
+.mapping th,.mapping td{white-space:normal}.mapping code{white-space:nowrap}
+.source-footer{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;font-size:12px;color:var(--muted)}
+.hw-order{font:12px var(--mono);color:var(--muted);padding:8px 12px;border-bottom:1px solid var(--grid)}
+.el.on{pointer-events:auto}.quiet{opacity:.3}.file-step{font:12px var(--mono);color:var(--accent)}
+#W-p-A,#W-p-B,#W-p-I{font-size:11px}#W-mult .multt{font-size:14px}
+#W-row-A,#W-row-B,#W-row-I,#W-r-A,#W-r-B,#W-r-I,#W-gand,#W-n-s20,#S-ir-A,#S-ir-B,#S-ir-I{display:none}
+@media(max-width:980px){.stage2{grid-template-columns:1fr}.code{max-height:360px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="wrap">
+<header><div><h1>Integración de un periférico en FemtoRV32</h1><p class="sub">CORE → PERIFÉRICO → SOC · registros C → funciones → librería → aplicación</p></div><ul class="scenes" id="scenes"></ul></header>
+<nav class="links refs"><a href="periferico_mapeado.html">Referencia: periférico mapeado</a><a href="soc_acceso_periferico.html">Referencia: acceso desde el SoC</a><span>Ejemplo adaptado: PS/2 · base 0x00480000 · cs[9]</span></nav>
+<div class="stage2">
+ <div class="leftcol">
+  <div class="card hwwrap" id="wrapper-view"><div class="hw-order">CORE PS2_FLUJO · decodificador local · registros de lectura · salida al SoC</div><svg id="W-hw" viewBox="0 0 1000 520" role="img" aria-label="Periférico multiplicador mapeado en memoria">
+  <defs>
+    <marker id="W-ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="ahp" d="M0,0 L10,5 L0,10z"/></marker>
+  </defs>
+  <g id="W-regbox" class="el"><rect x="300" y="36" width="340" height="272" rx="0" class="pbox"/></g>
+  <g id="W-muxbox" class="el"><rect x="870" y="150" width="124" height="200" rx="0" class="pbox"/></g>
+
+  <g id="W-n-din" class="el"><path class="bus g" d="M10,150 H290"/><path class="bus g" d="M290,72 V150"/><text x="24" y="142" class="lbl b dinc">din[31:0]</text><text id="W-v-din" x="24" y="166" class="mono xs val"/></g>
+  <g id="W-d-A" class="el"><path class="bus g" d="M290,72 H418" marker-end="url(#W-ah)"/></g>
+  <g id="W-d-B" class="el"><path class="bus g" d="M290,116 H418" marker-end="url(#W-ah)"/></g>
+  <g id="W-d-I" class="el"><path class="bus g" d="M290,150 V160 H418" marker-end="url(#W-ah)"/></g>
+  <g id="W-n-wr" class="el"><path class="w t" d="M10,246 H328" marker-end="url(#W-ah)"/><text x="24" y="238" class="lbl b wrc">wr</text><text id="W-v-wr" x="50" y="238" class="mono xs val"/></g>
+  <g id="W-gand" class="el"><rect class="shape c-gate" x="330" y="228" width="44" height="36" rx="0"/><text x="352" y="252" text-anchor="middle" class="ttl">&amp;</text></g>
+  <g id="W-ld-A" class="el"><path class="w" d="M352,228 V92 H418" marker-end="url(#W-ah)"/><text x="358" y="88" class="lbl">s[0] &amp; wr</text></g>
+  <g id="W-ld-B" class="el"><path class="w" d="M352,228 V136 H418" marker-end="url(#W-ah)"/><text x="358" y="132" class="lbl">s[1] &amp; wr</text></g>
+  <g id="W-ld-I" class="el"><path class="w" d="M352,228 V180 H418" marker-end="url(#W-ah)"/><text x="358" y="176" class="lbl">s[2] &amp; wr</text></g>
+
+  <g id="W-r-A" class="el"><rect class="shape c-reg" x="420" y="58" width="200" height="44" rx="0"/><text x="520" y="78" text-anchor="middle" class="mono sm b">A[15:0]</text><text id="W-ldp-A" x="426" y="96" class="port">LD</text><text id="W-v-rA" x="612" y="96" text-anchor="end" class="mono sm b val"/></g>
+  <g id="W-r-B" class="el"><rect class="shape c-reg" x="420" y="102" width="200" height="44" rx="0"/><text x="520" y="122" text-anchor="middle" class="mono sm b">B[15:0]</text><text id="W-ldp-B" x="426" y="140" class="port">LD</text><text id="W-v-rB" x="612" y="140" text-anchor="end" class="mono sm b val"/></g>
+  <g id="W-r-I" class="el"><rect class="shape c-reg" x="420" y="146" width="200" height="44" rx="0"/><text x="520" y="166" text-anchor="middle" class="mono sm b">{31'b0,init}</text><text id="W-ldp-I" x="426" y="184" class="port">LD</text><text id="W-v-rI" x="612" y="184" text-anchor="end" class="mono sm b val"/></g>
+
+  <g id="W-tbl" class="el">
+    <g id="W-row-A"><rect x="420" y="318" width="130" height="24" class="shape c-row"/><text x="485" y="335" text-anchor="middle" class="sm">A</text><text x="560" y="335" class="mono sm">0x04</text></g>
+    <g id="W-row-B"><rect x="420" y="346" width="130" height="24" class="shape c-row"/><text x="485" y="363" text-anchor="middle" class="sm">B</text><text x="560" y="363" class="mono sm">0x08</text></g>
+    <g id="W-row-I"><rect x="420" y="374" width="130" height="24" class="shape c-row"/><text x="485" y="391" text-anchor="middle" class="sm">init</text><text x="560" y="391" class="mono sm">0x0C</text></g>
+    <g id="W-row-R"><rect x="420" y="402" width="130" height="24" class="shape c-row"/><text x="485" y="419" text-anchor="middle" class="sm">BUTTONS</text><text x="560" y="419" class="mono sm">0x10</text></g>
+    <g id="W-row-D"><rect x="420" y="430" width="130" height="24" class="shape c-row"/><text x="485" y="447" text-anchor="middle" class="sm">done</text><text x="560" y="447" class="mono sm">0x14</text></g>
+  </g>
+
+  <g id="W-dec" class="el"><rect class="shape c-dec" x="150" y="380" width="110" height="110" rx="0"/>
+    <text x="205" y="430" text-anchor="middle" class="ttl">Address</text><text x="205" y="448" text-anchor="middle" class="ttl">decoder</text></g>
+  <g id="W-n-addr" class="el"><path class="bus r" d="M10,410 H148" marker-end="url(#W-ah)"/><text x="24" y="402" class="lbl b adc">addr[4:0]</text><text id="W-v-addr" x="24" y="426" class="mono xs val"/></g>
+  <g id="W-n-cs" class="el"><path class="w" d="M10,466 H148" marker-end="url(#W-ah)"/><text x="24" y="458" class="lbl b">cs</text><text id="W-v-cs" x="46" y="458" class="mono xs val"/></g>
+  <g id="W-n-s" class="el"><path class="w2" d="M260,500 H352"/><path class="w2" d="M260,500 V490"/><text x="268" y="494" class="lbl b">s[1:0]</text><text id="W-v-s" x="268" y="514" class="mono xs val"/></g>
+  <g id="W-n-s20" class="el"><path class="w2" d="M352,500 V266" marker-end="url(#W-ah)"/><text x="358" y="292" class="lbl b">s[2:0]</text></g>
+  <g id="W-n-sel" class="el"><path class="w2" d="M352,500 H932 V340" marker-end="url(#W-ah)"/><text x="876" y="492" class="lbl b">s[1:0]</text></g>
+
+  <g id="W-w-A" class="el"><path class="bus g" d="M620,80 H666 V180 H678" marker-end="url(#W-ah)"/></g>
+  <g id="W-w-B" class="el"><path class="bus g" d="M620,124 H654 V232 H678" marker-end="url(#W-ah)"/></g>
+  <g id="W-w-I" class="el"><path class="w g" d="M620,168 H642 V288 H678" marker-end="url(#W-ah)"/></g>
+
+  <g id="W-mult"><rect class="shape c-mult" x="680" y="150" width="170" height="190" rx="0"/>
+    <text id="W-p-A" x="688" y="184" class="port">data_ps2</text><text id="W-p-B" x="688" y="236" class="port">clk_ps2</text><text id="W-p-I" x="688" y="292" class="port">reset</text>
+    <text id="W-p-R" x="842" y="204" text-anchor="end" class="port">out_RX[7:0]</text><text id="W-p-D" x="842" y="292" text-anchor="end" class="port">count_done</text>
+    <text id="W-v-st" x="765" y="254" text-anchor="middle" class="mono sm b val"/>
+    <text id="W-v-mi" x="765" y="270" text-anchor="middle" class="mono xs mut"/>
+    <text x="765" y="330" text-anchor="middle" class="ttl multt">PS2_FLUJO</text></g>
+  <g id="W-w-R" class="el"><path class="bus o" d="M850,200 H898" marker-end="url(#W-ah)"/></g>
+  <g id="W-w-D" class="el"><path class="w o" d="M850,288 H898" marker-end="url(#W-ah)"/><text x="896" y="306" text-anchor="end" class="lbl" style="font-size:9.5px">{31'b0,done}</text></g>
+  <g id="W-mux" class="el"><polygon class="shape c-mux" points="900,168 940,190 940,318 900,340"/>
+    <text id="W-m-01" x="906" y="204" class="mono xs b">01</text><text id="W-m-10" x="906" y="292" class="mono xs b">10</text></g>
+  <g id="W-n-dout" class="el"><path class="bus o" d="M940,254 H994" marker-end="url(#W-ah)"/><text x="992" y="372" text-anchor="end" class="lbl b outc">dout[31:0]</text><text id="W-v-dout" x="992" y="388" text-anchor="end" class="mono xs val"/><path class="w o" d="M970,254 V360" stroke-dasharray="2 3"/></g>
+</svg>
+   <div class="source-caption">SVG tomado de <a href="periferico_mapeado.html">periferico_mapeado.html</a>. Se conserva su decodificador, tabla y multiplexor; PS/2 no necesita los registros A/B/INIT del multiplicador.</div>
+  </div>
+  <div class="card hwwrap" id="soc-view" hidden><div class="hw-order">SOC · CPU · buses · chip-select · periféricos · multiplexor de lectura</div><svg id="S-soc" viewBox="0 0 860 620" role="img" aria-label="SoC con femtorv32 y periféricos mapeados en memoria">
+  <defs><marker id="S-ah" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path class="ahp" d="M0,0 L10,5 L0,10z"/></marker></defs>
+  <rect x="6" y="6" width="848" height="608" rx="0" class="socbox"/><text x="846" y="606" text-anchor="end" class="ttl">rtl/SOC.v</text>
+
+  <g id="S-cpu"><rect class="shape c-cpu2" x="40" y="168" width="170" height="168" rx="0"/>
+    <text x="202" y="192" text-anchor="end" class="port b">mem_rdata[31:0]</text><text x="202" y="214" text-anchor="end" class="port b">mem_wdata[31:0]</text>
+    <text x="202" y="234" text-anchor="end" class="port b">mem_addr[31:0]</text><text x="202" y="254" text-anchor="end" class="port b">rd</text><text x="202" y="272" text-anchor="end" class="port b">wr</text>
+    <text x="125" y="318" text-anchor="middle" class="ttl" style="font-size:18px">RV32I</text>
+    <text x="125" y="358" text-anchor="middle" class="mono xs b">cores/cpu/femtorv32_quark.v</text></g>
+
+  <g id="S-b-wdata"><path class="bus g" d="M210,210 H360"/><text id="S-v-wdata" x="300" y="205" class="mono xs b dinc"/></g>
+  <g id="S-b-addr"><path class="bus r" d="M210,230 H380"/><text id="S-v-addr" x="250" y="225" class="mono xs b adc"/></g>
+  <g id="S-b-rd"><path class="w or" d="M210,250 H400"/><text id="S-v-rd" x="250" y="245" class="mono xs b outc"/></g>
+  <g id="S-b-wr"><path class="w or" d="M210,268 H412"/><text id="S-v-wr" x="250" y="263" class="mono xs b outc"/></g>
+  <g id="S-t-wdata"><path class="bus g" d="M360,172 V210"/></g><g id="S-tl-wdata"><path class="bus g" d="M360,210 V508"/></g>
+  <g id="S-t-addr"><path class="bus r" d="M380,95 V230"/></g><g id="S-tl-addr"><path class="bus r" d="M380,230 V544"/></g>
+  <g id="S-t-rd"><path class="w or" d="M400,226 V250"/></g><g id="S-tl-rd"><path class="w or" d="M400,250 V562"/></g>
+  <g id="S-t-wr"><path class="w or" d="M412,244 V268"/></g><g id="S-tl-wr"><path class="w or" d="M412,268 V580"/></g>
+  <g id="S-dec-in"><path class="w r" d="M380,95 H418" marker-end="url(#S-ah)" style="stroke:var(--adc)"/></g>
+  <g id="S-dec"><rect class="shape c-dec" x="420" y="40" width="84" height="112" rx="0"/>
+    <text x="446" y="88" text-anchor="middle" class="sm b">Address</text><text x="446" y="104" text-anchor="middle" class="sm b">decoder</text>
+    <g id="S-cso-0"><text x="500" y="56" text-anchor="end" class="mono xs b">cs0</text><path class="w" d="M504,52 H522" marker-end="url(#S-ah)"/></g><g id="S-cso-1"><text x="500" y="73" text-anchor="end" class="mono xs b">cs1</text><path class="w" d="M504,69 H522" marker-end="url(#S-ah)"/></g><g id="S-cso-2"><text x="500" y="90" text-anchor="end" class="mono xs b">cs8</text><path class="w" d="M504,86 H522" marker-end="url(#S-ah)"/></g><g id="S-cso-3"><text x="500" y="107" text-anchor="end" class="mono xs b">cs9</text><path class="w" d="M504,103 H522" marker-end="url(#S-ah)"/></g><g id="S-cso-4"><text x="500" y="124" text-anchor="end" class="mono xs b">cs4</text><path class="w" d="M504,120 H522" marker-end="url(#S-ah)"/></g><g id="S-cso-5"><text x="500" y="141" text-anchor="end" class="mono xs b">cs5</text><path class="w" d="M504,137 H522" marker-end="url(#S-ah)"/></g>
+  </g>
+  <g id="S-blk-mult"><rect class="shape c-blk" x="470" y="160" width="190" height="96" rx="0"/><text x="478" y="176" class="port">d_in</text><text x="478" y="194" class="port">cs</text><text x="478" y="212" class="port">addr</text><text x="478" y="230" class="port">rd</text><text x="478" y="248" class="port">wr</text>
+      <text x="652" y="210" text-anchor="end" class="port">d_out</text>
+      <rect x="586" y="236" width="74" height="20" class="shape c-blk"/><text x="623" y="250" text-anchor="middle" class="mono xs b">PS2</text><text id="S-v-mul" x="560" y="200" text-anchor="middle" class="mono sm b val"/><text id="S-v-mul2" x="560" y="216" text-anchor="middle" class="mono xs mut"/></g><g id="S-tap-mult-d"><path class="bus g" d="M360,172 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-mult-a"><path class="bus r" d="M380,208 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-mult-r"><path class="w or" d="M400,226 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-mult-w"><path class="w or" d="M412,244 H468" marker-end="url(#S-ah)"/></g><g id="S-cs-mult"><path class="w" d="M444,190 H468" marker-end="url(#S-ah)"/><text x="442" y="194" text-anchor="end" class="lbl b">cs9</text></g><g id="S-dout-mult"><path class="bus bl" d="M660,206 H700 V280 H738" marker-end="url(#S-ah)"/></g><g id="S-blk-div"><rect class="shape c-blk" x="470" y="272" width="190" height="96" rx="0"/><text x="478" y="288" class="port">d_in</text><text x="478" y="306" class="port">cs</text><text x="478" y="324" class="port">addr</text><text x="478" y="342" class="port">rd</text><text x="478" y="360" class="port">wr</text>
+      <text x="652" y="322" text-anchor="end" class="port">d_out</text>
+      <rect x="586" y="348" width="74" height="20" class="shape c-blk"/><text x="623" y="362" text-anchor="middle" class="mono xs b">PANEL</text></g><g id="S-tap-div-d"><path class="bus g" d="M360,284 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-div-a"><path class="bus r" d="M380,320 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-div-r"><path class="w or" d="M400,338 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-div-w"><path class="w or" d="M412,356 H468" marker-end="url(#S-ah)"/></g><g id="S-cs-div"><path class="w" d="M444,302 H468" marker-end="url(#S-ah)"/><text x="442" y="306" text-anchor="end" class="lbl b">cs8</text></g><g id="S-dout-div"><path class="bus bl" d="M660,318 H710 V320 H738" marker-end="url(#S-ah)"/></g><g id="S-blk-uart"><rect class="shape c-blk" x="470" y="384" width="190" height="96" rx="0"/><text x="478" y="400" class="port">d_in</text><text x="478" y="418" class="port">cs</text><text x="478" y="436" class="port">addr</text><text x="478" y="454" class="port">rd</text><text x="478" y="472" class="port">wr</text>
+      <text x="652" y="434" text-anchor="end" class="port">d_out</text>
+      <rect x="586" y="460" width="74" height="20" class="shape c-blk"/><text x="623" y="474" text-anchor="middle" class="mono xs b">uart.v</text><path class="w" d="M660,440 H700" marker-end="url(#S-ah)"/><text x="664" y="436" class="lbl">RXD</text><path class="w" d="M660,462 H700" marker-end="url(#S-ah)"/><text x="664" y="458" class="lbl">TXD</text></g><g id="S-tap-uart-d"><path class="bus g" d="M360,396 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-uart-a"><path class="bus r" d="M380,432 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-uart-r"><path class="w or" d="M400,450 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-uart-w"><path class="w or" d="M412,468 H468" marker-end="url(#S-ah)"/></g><g id="S-cs-uart"><path class="w" d="M444,414 H468" marker-end="url(#S-ah)"/><text x="442" y="418" text-anchor="end" class="lbl b">cs5</text></g><g id="S-dout-uart"><path class="bus bl" d="M660,430 H720 V360 H738" marker-end="url(#S-ah)"/></g><g id="S-blk-ram"><rect class="shape c-blk" x="470" y="496" width="190" height="96" rx="0"/><text x="478" y="512" class="port">mem_wdata</text><text x="478" y="530" class="port">mem_rstrb</text><text x="478" y="548" class="port">mem_addr</text><text x="478" y="566" class="port">rd</text><text x="478" y="584" class="port">wr</text>
+      <text x="652" y="546" text-anchor="end" class="port">d_out</text>
+      <rect x="586" y="572" width="74" height="20" class="shape c-blk"/><text x="623" y="586" text-anchor="middle" class="mono xs b">ram.v</text></g><g id="S-tap-ram-d"><path class="bus g" d="M360,508 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-ram-a"><path class="bus r" d="M380,544 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-ram-r"><path class="w or" d="M400,562 H468" marker-end="url(#S-ah)"/></g><g id="S-tap-ram-w"><path class="w or" d="M412,580 H468" marker-end="url(#S-ah)"/></g><g id="S-cs-ram"><path class="w" d="M444,526 H468" marker-end="url(#S-ah)"/><text x="442" y="530" text-anchor="end" class="lbl b">cs0</text></g><g id="S-dout-ram"><path class="bus bl" d="M660,542 H730 V400 H738" marker-end="url(#S-ah)"/></g>
+
+
+  <g id="S-inset" class="gone">
+    <path class="w" d="M470,256 L470,288 M660,256 L720,288" stroke-dasharray="4 3" style="stroke:var(--muted)"/>
+    <rect x="470" y="288" width="250" height="212" rx="0" class="pbox"/>
+    <text x="478" y="304" class="mono xs b mut">dentro de perip_ps2.v</text>
+    <g id="S-ir-A"><rect x="520" y="316" width="140" height="26" rx="0" class="shape c-regc2"/><text x="526" y="333" class="mono xs mut">0x04</text><text x="602" y="333" text-anchor="middle" class="mono xs b">A[15:0]</text><text id="S-iv-A" x="666" y="333" text-anchor="start" class="mono xs b val"/><path class="w g" d="M480,329 H518" marker-end="url(#S-ah)"/></g>
+    <g id="S-ir-B"><rect x="520" y="346" width="140" height="26" rx="0" class="shape c-regc2"/><text x="526" y="363" class="mono xs mut">0x08</text><text x="602" y="363" text-anchor="middle" class="mono xs b">B[15:0]</text><text id="S-iv-B" x="666" y="363" text-anchor="start" class="mono xs b val"/><path class="w g" d="M480,359 H518" marker-end="url(#S-ah)"/></g>
+    <g id="S-ir-I"><rect x="520" y="376" width="140" height="26" rx="0" class="shape c-regc2"/><text x="526" y="393" class="mono xs mut">0x0C</text><text x="602" y="393" text-anchor="middle" class="mono xs b">{31'b0,init}</text><text id="S-iv-I" x="666" y="393" text-anchor="start" class="mono xs b val"/><path class="w g" d="M480,389 H518" marker-end="url(#S-ah)"/></g>
+    <g id="S-ir-R"><rect x="520" y="406" width="140" height="26" rx="0" class="shape c-rowc2"/><text x="526" y="423" class="mono xs mut">0x10</text><text x="602" y="423" text-anchor="middle" class="mono xs b">BUTTONS</text><text id="S-iv-R" x="684" y="413" text-anchor="middle" class="mono xs b val"/><path class="w bl" d="M660,419 H708" marker-end="url(#S-ah)"/></g>
+    <g id="S-ir-D"><rect x="520" y="436" width="140" height="26" rx="0" class="shape c-rowc2"/><text x="526" y="453" class="mono xs mut">0x14</text><text x="602" y="453" text-anchor="middle" class="mono xs b">{31'b0,done}</text><text id="S-iv-D" x="684" y="443" text-anchor="middle" class="mono xs b val"/><path class="w bl" d="M660,449 H708" marker-end="url(#S-ah)"/></g>
+    <text x="480" y="318" class="lbl dinc">d_in</text><text x="712" y="476" text-anchor="end" class="lbl rdc">d_out</text>
+    <text x="478" y="492" class="mono xs mut">PS/2: BUTTONS y DONE son de lectura</text>
+  </g>
+  <g id="S-mux"><polygon class="shape c-mux" points="740,252 790,284 790,404 740,436"/>
+    <text id="S-mi-mult" x="748" y="284" class="mono xs b">512</text><text id="S-mi-div" x="748" y="324" class="mono xs b">256</text>
+    <text id="S-mi-uart" x="748" y="364" class="mono xs b">32</text><text id="S-mi-ram" x="748" y="404" class="mono xs b">1</text></g>
+  <g id="S-sel"><path class="w" d="M765,470 V424" marker-end="url(#S-ah)"/><text x="765" y="484" text-anchor="middle" class="lbl b">cs[9:0]</text><text id="S-v-cs" x="765" y="498" text-anchor="middle" class="mono xs val"/></g>
+  <g id="S-b-rdata"><path class="bus bl" d="M790,344 H820 V24 H300 V190 H212" marker-end="url(#S-ah)"/><text id="S-v-rdata" x="250" y="185" class="mono xs b rdc"/></g>
+
+</svg>
+   <div class="source-caption">SVG tomado de <a href="soc_acceso_periferico.html">soc_acceso_periferico.html</a>. La rama del ejemplo pasa a PS/2, cs[9]; las otras ramas muestran panel, UART y BRAM.</div>
+  </div>
+  <div class="card tblwrap"><table class="tbl mapping"><thead><tr><th>Señal del CORE</th><th>Registro del periférico</th><th>Offset</th><th>Dirección en el SoC</th><th>Expresión C</th></tr></thead>
+   <tbody><tr id="map-buttons"><td><code>out_RX[7:0]</code></td><td>BUTTONS · R</td><td><code>0x10</code></td><td><code>0x00480010</code></td><td><code>ps2[PS2_BUTTONS/4]</code></td></tr>
+   <tr id="map-done"><td><code>count_done</code></td><td>DONE · R</td><td><code>0x14</code></td><td><code>0x00480014</code></td><td><code>ps2[PS2_DONE/4]</code></td></tr></tbody></table>
+  </div>
+ </div>
+ <div class="codecol">
+  <div class="card"><div class="filetab"><span id="code-title"></span><br><a id="source-link" target="_blank" rel="noopener"></a></div><pre class="code" id="csrc" tabindex="0"></pre></div>
+  <div class="card"><div class="filetab"><span id="edit-action"></span></div><div class="locations"><ul id="locations"></ul></div></div>
+  <div class="card"><div class="filetab"><span>Valores del ejemplo</span><span> · no son datos de la placa</span></div><div class="regs" id="regs"></div></div>
+  <div class="card"><div class="filetab">Archivos de esta etapa</div><div class="files"><ul id="files"></ul></div></div>
+ </div>
+</div>
+<section class="panel" aria-live="polite"><div><p class="eyebrow" id="eyebrow"></p><h2 id="stitle"></h2><p id="stext"></p><p id="action"></p><p id="caution" class="caution"></p></div>
+ <div class="ctl"><button id="bprev" type="button">◀ Anterior</button><button id="bnext" type="button" class="primary">Siguiente ▶</button><button id="bplay" type="button">Reproducir</button><button id="bfirst" type="button">Inicio</button><span class="count" id="count"></span></div>
+</section>
+<div class="source-footer"><span>Las dos guías originales no se modifican. Los enlaces señalan archivos y zonas de digital_UN.</span><span>Prueba PS/2: consola reproducible y botón B pendientes.</span></div>
+</div><script>
+(()=>{'use strict';
+const root = 'basic_circuits/test_peripherals/';
+const paths = {
+ core: root+'rtl/cores/ps2/PS2_flujo_verilog/PS2_FLUJO.v',
+ wrapper: root+'rtl/cores/ps2/perip_ps2.v', template: root+'rtl/cores/test/perip_test.v',
+ soc: root+'rtl/SOC.v', headers: root+'firmware/c/libfemtorv/include/peripheral_registers.h',
+ api: root+'firmware/c/libfemtorv/include/femtorv32.h', driver: root+'firmware/c/libfemtorv/hwps2.c',
+ app: root+'firmware/c/test_ps2.c', library: root+'firmware/c/libfemtorv/Makefile',
+ build: root+'rtl/Makefile', firmware: root+'firmware/c/Makefile',
+ startup: root+'firmware/c/ps2_start.S', linker: root+'firmware/c/ps2_linker.ld',
+ top: root+'rtl/soc_ps2_tang_nano_9k.v', cst: root+'rtl/ps2_tang_nano_9k.cst',
+ tb: root+'rtl/cores/ps2/perip_ps2_TB.v', tests: root+'rtl/cores/ps2/Makefile'
+};
+const scenes = [
+{tab:'1 · Núcleo', title:'Identificar lo que ya hace el periférico',
+ text:'PS2_FLUJO recibe reloj y datos del teclado, conserva ocho botones y produce count_done. El núcleo no conoce direcciones ni instrucciones C. Su interfaz y su comportamiento son el punto de partida; no se modifica un núcleo ya validado para añadirle el bus del procesador.',
+ action:'Resultado: una lista de señales, sus anchos, su reset y qué estado o evento debe observar el software.',
+ nodes:['core'], file:'core', files:['core','template'], label:'Interfaz existente · extracto',
+ code:`module PS2_FLUJO(
+  input        clk,
+  input        rst,
+  input        data_ps2,
+  input        clk_ps2,
+  output [7:0] out_RX,
+  output count_done
+);`, lines:[4,5,6,7],
+ address:'Sin dirección de CPU dentro del núcleo', data:'Entradas: data_ps2, clk_ps2; salida: out_RX[7:0]', irq:'rst activo alto; count_done es un pulso', result:'Contrato del núcleo definido'},
+{tab:'2 · Registros', title:'Convertir el contrato en un mapa de registros',
+ text:'Se reserva el bloque 0x00480000 y se separan los registros por cuatro bytes. BUTTONS expone el estado de los ocho botones; DONE expone el evento. El núcleo recibe sus datos del teclado, no de la CPU: no necesita registros para escribir operandos ni una orden INIT.',
+ action:'Resultado: una tabla que coincida en el wrapper, el SoC y las constantes C.',
+ caution:'El SoC selecciona bloques de 64 KiB usando mem_addr[31:16]. El wrapper sólo recibe addr[4:0]: los bits 15:5 no se decodifican y crean alias cada 32 bytes dentro del bloque. El software utiliza las direcciones canónicas de la tabla.',
+ nodes:['registers','headers'], file:'headers', files:['headers','wrapper'], label:'Mapa C del periférico · extracto',
+ code:`#define PS2_BASE 0x00480000u
+#define PS2_BUTTONS 0x10u
+#define PS2_DONE 0x14u
+#define PS2_BUTTONS_MASK 0xffu
+#define PS2_DONE_MASK 0x01u`, lines:[1,2,3], rows:['buttons','done'],
+ address:'BUTTONS: 0x00480000 + 0x10 = 0x00480010', data:'Palabra leída: 32 bits; estado útil: 8 bits', irq:'DONE: 0x00480014, bit 0, sólo lectura', result:'Base + offset; no confundir bytes con palabras'},
+{tab:'3 · Wrapper', title:'Envolver el núcleo con la interfaz del bus',
+ text:'peripheral_ps2 recibe cs y addr[4:0], selecciona un dato y lo extiende a 32 bits. El decodificador local produce s=01 para BUTTONS y s=10 para DONE. d_out se actualiza en un flanco de clk mientras cs está activo; sin selección conserva su valor.',
+ action:'Resultado: un módulo independiente que instancia PS2_FLUJO y presenta su estado al bus.',
+ caution:'En este wrapper rd y wr forman parte de la interfaz, pero no controlan d_out: la condición es cs. d_in tiene 16 bits y no se utiliza. El registro de salida se borra con reset; las escrituras no cambian el estado PS/2.',
+ nodes:['wrapper','registers','core'], file:'wrapper', files:['wrapper','core','tb'], label:'Camino de lectura real · extracto',
+ code:`always @(posedge clk) begin
+  if (reset) begin
+    d_out <= 32'b0;
+  end else if (cs) begin
+    case (s)
+      2'b01: d_out <= {24'b0, out_RX};
+      2'b10: d_out <= {31'b0, done};
+      default: d_out <= 32'b0;
+    endcase
+  end
+end`, lines:[4,6,7], rows:['buttons','done'],
+ address:'addr=0x10 → s=01; addr=0x14 → s=10', data:'Lectura síncrona; d_out[31:0]', irq:'reset=1 → d_out=0', result:'Interfaz MMIO sin alterar el núcleo'},
+{tab:'4 · Escritura', title:'Añadir registros de escritura sólo si el núcleo los necesita',
+ text:'En el ejemplo del multiplicador, la CPU suministra operandos: el wrapper necesita registros que se carguen cuando cs y wr seleccionen su offset. Esa lógica pertenece al hardware. En PS/2 no se añade porque ambos registros son de lectura.',
+ action:'Para otro periférico: definir valor de reset, ancho y efecto de cada escritura antes de implementar su función C.',
+ caution:'El fragmento es un patrón didáctico de registro escribible, no un cambio aplicado a PS/2. Escribir DONE tampoco reconoce ni borra su interrupción. En un registro con efectos laterales hay que definir explícitamente pulsos, borrado y reconocimiento.',
+ nodes:['wrapper','registers'], file:'template', files:['template','wrapper'], label:'Patrón conceptual de escritura · basado en perip_test.v', conceptual:true,
+ code:`reg [15:0] operando;
+
+always @(posedge clk) begin
+  if (reset)
+    operando <= 16'b0;
+  else if (cs && wr && addr == 5'h04)
+    operando <= d_in;
+end`, lines:[6,7],
+ address:'Ejemplo genérico: offset 0x04, permiso W', data:'Escribir = selección + wr + almacenamiento', irq:'El pulso de inicio no se genera por declarar una función C', result:'PS/2 actual: escritura sin efecto'},
+{tab:'5 · SoC', title:'Conectar instancia, selección y retorno',
+ text:'SOC.v amplía cs a diez bits, reserva cs[9] para 0x0048 y conecta ps2_dout al multiplexor de mem_rdata. El wrapper recibe los bits bajos de dirección y el reset invertido. Ninguna de esas piezas sustituye a las demás: sin el retorno de lectura, la CPU no recibe el registro.',
+ action:'Resultado: incorporar los puertos PS/2 al SoC y al top de placa; añadir el wrapper y sus ocho fuentes de núcleo a COMM_OBJS.',
+ caution:'En este SoC rd=mem_rstrb y wr=|mem_wmask. El driver usa accesos alineados de 32 bits; el wrapper PS/2 no implementa máscaras de escritura por byte. Mantener los rangos y selecciones de los otros periféricos.',
+ nodes:['decode','mux','wrapper'], file:'soc', files:['soc','build','top'], label:'Conexiones reales · extractos separados del mismo archivo',
+ code:`peripheral_ps2 ps2_0 (
+  .clk(clk), .reset(!resetn),
+  .d_in(mem_wdata[15:0]),
+  .cs(cs[9]), .addr(mem_addr[4:0]),
+  .rd(rd), .wr(wr), .d_out(ps2_dout),
+  .data_ps2(data_ps2), .clk_ps2(clk_ps2),
+  .interrupt_request(ps2_interrupt_request)
+);
+
+// Dentro de case (mem_addr[31:16]):
+16'h0048: cs = 10'b1000000000;
+
+// Dentro de case (cs):
+10'b1000000000: mem_rdata = ps2_dout;`, lines:[4,5,11,14],
+ address:'mem_addr[31:16]=0x0048 → cs[9]=1', data:'ps2_dout → multiplexor → mem_rdata', irq:'resetn activo bajo → reset del wrapper activo alto', result:'El acceso completo tiene camino de ida y retorno'},
+{tab:'6 · Evento', title:'Separar el evento hardware del acceso al bus',
+ text:'count_done alimenta directamente interrupt_request, aunque cs sea cero. El SoC combina esa petición con la interrupción externa. El pulso dura 30 ciclos del reloj del sistema: a 27 MHz equivale aproximadamente a 1,11 µs.',
+ action:'Resultado: documentar la duración y el reconocimiento del evento. La aplicación de prueba usa sondeo del estado persistente de botones, no una ISR.',
+ caution:'No copiar un while que espere DONE como si fuera persistente. Una lectura puede no coincidir con el pulso; tampoco se ha implementado un registro pendiente o un mecanismo de acknowledge. La ISR y la captura garantizada de eventos requieren una decisión adicional.',
+ nodes:['core','wrapper','irq'], file:'wrapper', files:['wrapper','soc','app'], label:'Conexión de interrupción · extractos de wrapper y SoC',
+ code:`// perip_ps2.v
+assign interrupt_request = done;
+
+// SOC.v
+assign cpu_interrupt_request =
+    interrupt_request | ps2_interrupt_request;
+
+// Puerto del CPU
+.interrupt_request(cpu_interrupt_request)`, lines:[2,5,6,9], rows:['done'],
+ address:'La IRQ no depende de cs ni de leer 0x00480014', data:'BUTTONS permanece; DONE vuelve a cero', irq:'count_done → IRQ del wrapper → OR → CPU', result:'Sondeo de botones ≠ atención de interrupciones'},
+{tab:'7 · Cabeceras C', title:'Declarar direcciones, máscaras y funciones',
+ text:'peripheral_registers.h define el mapa; femtorv32.h declara la API pública. Las constantes describen el hardware existente: no crean registros ni conectan el SoC. Las máscaras permiten expresar el significado de cada bit sin repetir números en la aplicación.',
+ action:'Resultado: una cabecera de registros y prototipos disponibles antes de compilar la aplicación.',
+ nodes:['headers'], file:'api', files:['api','headers'], label:'Declaraciones reales · femtorv32.h',
+ code:`extern uint32_t hw_ps2_read(uint32_t offset);
+extern void hw_ps2_write(uint32_t offset, uint32_t value);
+extern uint8_t hw_ps2_buttons(void);
+extern uint8_t hw_ps2_done(void);`, lines:[1,2,3,4],
+ address:'PS2_BASE y offsets viven en peripheral_registers.h', data:'PS2_BUTTON_A = (1u << 0); máscara de botones = 0xff', irq:'hw_ps2_done() lee el instante actual, no reconoce IRQ', result:'Interfaz C común para driver y aplicación'},
+{tab:'8 · Driver C', title:'Implementar lectura y escritura MMIO',
+ text:'El puntero volatile uint32_t apunta a la dirección base. Como sus elementos ocupan cuatro bytes, un offset expresado en bytes se divide entre cuatro: ps2[0x10/4] accede a 0x00480010. Las funciones básicas encapsulan este cálculo.',
+ action:'Resultado: implementar hwps2.c; añadir hwps2.o a libfemtorv/Makefile o compilarlo y enlazarlo directamente, como hace ps2_firmware.',
+ caution:'volatile conserva los accesos observables exigidos por C; no añade esperas, exclusión mutua, barreras universales ni protocolos hardware. Usar offsets válidos y alineados. hw_ps2_write emite una escritura de bus que este periférico ignora.',
+ nodes:['headers','driver','wrapper'], file:'driver', files:['driver','library','firmware'], label:'Funciones básicas reales · extracto',
+ code:`uint32_t hw_ps2_read(uint32_t offset)
+{
+    volatile uint32_t *ps2 = (volatile uint32_t *)PS2_BASE;
+    return ps2[offset / 4];
+}
+
+void hw_ps2_write(uint32_t offset, uint32_t value)
+{
+    volatile uint32_t *ps2 = (volatile uint32_t *)PS2_BASE;
+    ps2[offset / 4] = value;
+}`, lines:[3,4,9,10],
+ address:'0x10 bytes / 4 = índice 4 → base + 16 bytes', data:'Carga o almacenamiento de una palabra de 32 bits', irq:'Una escritura no crea un acknowledge inexistente', result:'Driver compilado y enlazado, no sólo declarado'},
+{tab:'9 · Librería', title:'Incorporar las funciones en la librería',
+ text:'Declarar una función en femtorv32.h permite compilar llamadas, pero no aporta su implementación. libfemtorv/Makefile añade hwps2.o a OBJECTS: el compilador genera ese objeto y ar lo incorpora a libfemtorv.a. La aplicación debe enlazar el objeto o la librería que contiene las funciones.',
+ action:'Cambio concreto: agregar hwps2.o a OBJECTS y declarar sus dependencias de cabeceras. El objetivo ps2_firmware compila y enlaza hwps2.o directamente; no depende de reconstruir previamente libfemtorv.a.',
+ caution:'Las dos rutas son alternativas de enlace: librería reutilizable o archivo objeto directo. No confundir incluir una cabecera con enlazar la implementación ni duplicar el mismo objeto en el enlace.',
+ nodes:['headers','driver','library'], file:'library', files:['library','driver','api','firmware'], label:'Cambios en libfemtorv/Makefile · extractos',
+ code:`# Añadir hwps2.o a la lista existente:
+OBJECTS = ... hwmath.o hwps2.o
+
+libfemtorv.a: $(OBJECTS)
+\t$(AR) cq $@ $(OBJECTS)
+\t$(RANLIB) $@
+
+hwps2.o: include/peripheral_registers.h include/femtorv32.h`, lines:[2,4,5,8], conceptual:true,
+ address:'Las direcciones siguen definidas en peripheral_registers.h', data:'hwps2.c → hwps2.o → libfemtorv.a → aplicación', irq:'No se añade una ISR por enlazar el driver', result:'Implementaciones disponibles durante el enlace'},
+{tab:'10 · Aplicación', title:'Crear la prueba mínima en C',
+ text:'La aplicación lee botones y detecta transiciones 0→1 mediante current & ~previous. report_pressed traduce los bits a nombres y los imprime por UART. Mantener una tecla no vuelve a imprimir mientras su bit permanezca activo; soltarla y pulsarla de nuevo sí genera otro evento.',
+ action:'Resultado: un programa que hace observable el recorrido teclado → registro → lectura del CPU → UART.',
+ caution:'Los alias comparten bits: por ejemplo J y Num8 producen A. No se distingue cuál se pulsó. La impresión UART bloquea y puede ocultar una pulsación completa ocurrida entre dos lecturas.',
+ nodes:['app','driver','registers'], file:'app', files:['app','driver','startup','linker'], label:'Bucle real de test_ps2.c · extracto',
+ code:`uint8_t previous = 0u;
+
+for (;;) {
+    uint8_t current = hw_ps2_buttons();
+    uint8_t pressed = (uint8_t)(current & (uint8_t)~previous);
+
+    previous = current;
+    report_pressed(pressed);
+}`, lines:[4,5,7,8], rows:['buttons'],
+ address:'hw_ps2_buttons() lee PS2_BASE + PS2_BUTTONS', data:'Ejemplo: previous=0x00, current=0x01 → pressed=0x01', irq:'La prueba no habilita una ISR', result:'Se informa A: J / Num8 una vez por transición'},
+{tab:'11 · Construcción', title:'Incluir firmware y RTL en la misma construcción',
+ text:'Desde rtl, build_tang_nano_9k_ps2 compila la aplicación RV32I y genera el HEX de 4 KiB. ps2_firmware lo copia a rtl/firmware.hex; el objetivo de FPGA copia esa imagen al directorio donde corre Yosys. Allí se resuelve el nombre relativo usado por $readmemh.',
+ action:'Resultado: generar build/nano9k_ps2/soc_ps2_tang_nano_9k.fs. configure_tang_nano_9k_ps2 depende de esa construcción y además programa SRAM; no escribe la flash.',
+ caution:'ps2_start.S inicializa sp, gp y .bss; ps2_linker.ld fija la BRAM en 0x0000 y reserva espacio para la pila. Para hardware: reloj de 27 MHz, TX=17, RX=18, reset activo bajo en pin 4; UART 57600, 8N1. Compilar no equivale a validar el arranque.',
+ nodes:['app','driver','core','wrapper','decode','mux'], file:'build', files:['build','firmware','startup','linker','top','cst','tests','tb'], label:'Secuencia de los Makefiles · resumen, no receta completa', conceptual:true,
+ code:`rtl/Makefile: build_tang_nano_9k_ps2
+  → firmware/c/Makefile: ps2_firmware
+  → compilar C + ensamblador, enlazar ELF
+  → convertir ELF a firmware.hex
+  → copiar a rtl/firmware.hex
+  → copiar al directorio de síntesis
+  → Yosys + nextpnr-himbaechel a 27 MHz
+  → gowin_pack: soc_ps2_tang_nano_9k.fs
+
+rtl/Makefile: configure_tang_nano_9k_ps2
+  → ejecutar la construcción anterior
+  → openFPGALoader --write-sram`, lines:[5,6,7,8],
+ address:'Mapa hardware y mapa C deben seguir coincidiendo', data:'Mismo HEX en rtl y en el directorio de síntesis', irq:'Reset después de cargar; no confundir con quitar alimentación', result:'Fuentes, firmware y bitstream del mismo proyecto'},
+{tab:'12 · Lectura', title:'Seguir una lectura de C hasta el registro',
+ text:'Supongamos que el teclado ya activó A y out_RX vale 0x01. La función hw_ps2_buttons lee el offset 0x10. El CPU presenta 0x00480010; el SoC activa cs[9]; el wrapper registra la palabra 0x00000001 y el multiplexor del SoC la entrega al CPU.',
+ action:'Comprobación: el valor devuelto por C debe coincidir con el estado hardware. La animación representa el acceso lógico, no fija un número de ciclos del procesador.',
+ nodes:['driver','decode','mux','wrapper','registers'], paths:['request-a','request-b','response-a','response-b'], file:'driver', files:['driver','soc','wrapper'], label:'Acceso de lectura real · hw_ps2_buttons',
+ code:`uint8_t hw_ps2_buttons(void)
+{
+    volatile uint32_t *ps2 = (volatile uint32_t *)PS2_BASE;
+    return (uint8_t)(ps2[PS2_BUTTONS / 4] & PS2_BUTTONS_MASK);
+}`, lines:[3,4], rows:['buttons'],
+ address:'mem_addr=0x00480010; cs=1000000000; addr=0x10', data:'rd=1; wr=0; d_out=mem_rdata=0x00000001', irq:'No se necesita coincidir con DONE para leer el botón', result:'hw_ps2_buttons() devuelve 0x01'},
+{tab:'13 · Escritura', title:'Distinguir una escritura de bus de un cambio de estado',
+ text:'Supongamos que A sigue pulsado. hw_ps2_write(PS2_BUTTONS, 0) genera una escritura en 0x00480010, pero peripheral_ps2 no tiene lógica que cargue out_RX desde d_in. El botón sigue en 0x01. Lo libera el break code del teclado, no el programa.',
+ action:'Conclusión: un periférico queda integrado cuando RTL, decodificación, contrato de registros, driver y aplicación describen el mismo comportamiento.',
+ caution:'Prueba conceptual de ausencia de efecto; la aplicación test_ps2.c no ejecuta esta escritura. En un periférico realmente escribible, probar el efecto definido por su contrato en lugar de asumir que cualquier escritura puede leerse de vuelta.',
+ nodes:['driver','decode','wrapper','registers','core'], paths:['request-a','request-b'], file:'driver', files:['driver','wrapper','tb'], label:'Ejemplo de uso de la API · no forma parte de test_ps2.c', conceptual:true,
+ code:`// Supuesto de la escena: el botón A permanece pulsado.
+uint8_t antes = hw_ps2_buttons();  // 0x01
+
+hw_ps2_write(PS2_BUTTONS, 0u);
+
+uint8_t despues = hw_ps2_buttons(); // sigue en 0x01
+// La escritura no modifica el estado del teclado.`, lines:[4,6], rows:['buttons'],
+ address:'mem_addr=0x00480010; cs[9]=1; addr=0x10', data:'wr=1; mem_wdata=0; escritura ignorada por PS/2', irq:'Escribir DONE también se ignora', result:'La API permite el acceso; el hardware define su efecto'}
+];
+const palette=[['#315f89','#e5eff9'],['#216b67','#e1f2ed'],['#906014','#faeed4'],['#a64d2b','#f9e6da'],['#75518c','#eee3f5'],['#9a465f','#f8e2eb'],['#385a90','#e3eafa'],['#657227','#edf1d7'],['#2b6c83','#dff0f5'],['#945a36','#f5e5d6'],['#5d58a0','#ece9fa'],['#38754d','#e0f2e5'],['#8b4352','#f5e1e8']];
+const changes=[
+ {action:'CONSERVAR · núcleo ya validado',zones:[['core',1,'Interfaz pública: señales, anchos y reset']]},
+ {action:'AÑADIR · contrato de registros',zones:[['headers',185,'Base, offsets y máscaras PS2']]},
+ {action:'CREAR · wrapper MMIO',zones:[['wrapper',1,'Puertos del bus, selección local, lectura e instancia del núcleo']]},
+ {action:'CONSULTAR · patrón de registro escribible',zones:[['template',1,'Ejemplo de cs + wr y registros de operandos; no añadirlos a PS/2']]},
+ {action:'MODIFICAR · conexión completa del SoC',zones:[['soc',2,'Puertos externos'],['soc',35,'Ampliar cs a diez bits'],['soc',150,'Instanciar peripheral_ps2'],['soc',166,'Añadir 0x0048 al decodificador'],['soc',183,'Añadir ps2_dout al multiplexor'],['build',68,'Añadir PS2_OBJS a las fuentes']]},
+ {action:'CONECTAR · petición de interrupción',zones:[['wrapper',1,'Asignar count_done a interrupt_request'],['soc',29,'Combinar la petición y llevarla al CPU']]},
+ {action:'AÑADIR · interfaz pública C',zones:[['api',66,'Prototipos hw_ps2_*'],['headers',185,'Constantes de registros y máscaras']]},
+ {action:'CREAR · implementación de accesos',zones:[['driver',1,'Puntero volatile, lectura, escritura y funciones de botones / DONE']]},
+ {action:'MODIFICAR · compilación y enlace',zones:[['library',1,'Añadir hwps2.o a OBJECTS'],['library',17,'Construcción de libfemtorv.a'],['firmware',52,'Ruta de enlace directo del programa de prueba']]},
+ {action:'CREAR · aplicación de prueba',zones:[['app',1,'Reporte de botones y main'],['startup',1,'Arranque, pila y .bss'],['linker',1,'Distribución del programa en BRAM']]},
+ {action:'MODIFICAR · objetivos de construcción',zones:[['build',68,'Lista de fuentes RTL'],['build',396,'Firmware, síntesis, ruteo y empaquetado'],['firmware',52,'Generación y copia de firmware.hex'],['top',1,'Puertos de la placa'],['cst',1,'Asignación de pines']]},
+ {action:'SEGUIR · el mismo registro en cuatro archivos',zones:[['driver',1,'Acceso MMIO en C'],['headers',185,'Offset del registro'],['soc',166,'Selección del periférico'],['wrapper',1,'Selección del dato devuelto']]},
+ {action:'COMPROBAR · efecto real de una escritura',zones:[['driver',1,'El software emite la escritura'],['wrapper',1,'El hardware PS/2 no implementa registros escribibles'],['tb',1,'Prueba de escritura ignorada']]}
+];
+
+const $=id=>document.getElementById(id);
+const W=id=>$('W-'+id), S=id=>$('S-'+id);
+const hx=v=>'0x'+v.toString(16).toUpperCase().padStart(8,'0');
+let idx=0,timer=null;
+function code(text,highlights){
+ const selected=new Set(highlights);$('csrc').replaceChildren();
+ text.split('\n').forEach((line,i)=>{const span=document.createElement('span');span.className='ln'+(selected.has(i+1)?' hl':'');span.dataset.n=i+1;span.textContent=line||' ';$('csrc').append(span);});
+}
+function fileLink(key,label,line){const a=document.createElement('a');a.textContent=label||'digital_UN/'+paths[key];a.href=line?'https://github.com/cicamargoba/digital_UN/blob/main/'+paths[key]+'#L'+line:'../'+paths[key];a.target='_blank';a.rel='noopener';return a;}
+function active(get,ids){ids.forEach(id=>{const e=get(id);if(e){e.classList.add('act');e.classList.add('on');}});}
+function value(get,id,text){const e=get(id);if(e)e.textContent=text;}
+function wrapperScene(done,reading){
+ const core=W('mult');core.classList.add('act');
+ if(idx===0)return;
+ ['tbl','row-R','row-D','dec','n-addr','n-cs','n-s','n-sel','mux','muxbox','w-R','w-D','n-dout'].forEach(id=>{const e=W(id);if(e)e.classList.add('on');});
+ const field=done?'D':'R';
+ active(W,['row-'+field,'p-'+field,'w-'+field,'m-'+(done?'10':'01')]);
+ if(idx>=2){active(W,['dec','n-addr','n-cs','n-s','n-sel','mux','n-dout']);}
+ value(W,'v-addr',done?'= 0x14':'= 0x10');value(W,'v-cs','= 1');value(W,'v-s',done?'= 10':'= 01');
+ value(W,'v-st',done?'DONE = 1':'botones = 0x01');value(W,'v-mi',done?'pulso de 30 ciclos':'estado persistente');
+ value(W,'v-dout',reading?'= 0x00000001':'');
+}
+function socScene(done,reading,writing){
+ // Same bus branches, mux and address decoder as the reference animation.
+ const focus=idx>=6;
+ const per=k=>['blk-'+k,'tap-'+k+'-d','tap-'+k+'-a','tap-'+k+'-r','tap-'+k+'-w','cs-'+k,'dout-'+k,'mi-'+k];
+ if(focus){
+  ['div','uart','ram'].forEach(k=>per(k).forEach(id=>S(id)?.classList.add('gone')));
+  ['tl-wdata','tl-addr','tl-rd','tl-wr'].forEach(id=>S(id)?.classList.add('gone'));
+  for(const n of [0,1,2,4,5])S('cso-'+n)?.classList.add('dim');
+ }
+ active(S,['dec','cso-3','cs-mult','blk-mult','mux','mi-mult']);
+ if(reading||writing){
+  active(S,['cpu','b-addr','t-addr','dec-in','tap-mult-a']);
+  if(writing)active(S,['b-wdata','t-wdata','tap-mult-d','b-wr','t-wr','tap-mult-w']);
+  else active(S,['b-rd','t-rd','tap-mult-r','dout-mult','sel','b-rdata']);
+  S('inset').classList.remove('gone');
+  active(S,['ir-'+(done?'D':'R')]);
+  value(S,'iv-'+(done?'D':'R'),'= 1');
+ }
+ value(S,'v-addr',reading||writing?'= '+hx(done?0x480014:0x480010):'');
+ value(S,'v-wdata',writing?'= 0':'');value(S,'v-rd',reading?'rd = 1':'');value(S,'v-wr',writing?'wr = 1':'');
+ value(S,'v-rdata',reading?'= 0x00000001':'');value(S,'v-cs','= 1000000000');
+ value(S,'v-mul',done?'DONE':'BUTTONS');value(S,'v-mul2',writing?'escritura ignorada':'PS/2');
+}
+function render(){
+ const s=scenes[idx],done=idx===5,reading=idx===11,writing=idx===12;
+ for(const [k,v] of [['--accent',palette[idx][0]],['--actc',palette[idx][0]],['--on',palette[idx][0]],['--step-soft',palette[idx][1]]])document.documentElement.style.setProperty(k,v);
+ document.querySelectorAll('svg g,svg text,svg path').forEach(e=>e.classList.remove('act','dim','gone'));
+ document.querySelectorAll('#W-hw .el').forEach(e=>e.classList.remove('on'));
+ S('inset').classList.add('gone');
+ const local=idx<4; $('wrapper-view').hidden=!local;$('soc-view').hidden=local;
+ if(local)wrapperScene(done,idx>=2);else socScene(done,reading,writing);
+ $('code-title').textContent=s.label;$('source-link').textContent='digital_UN/'+paths[s.file];$('source-link').href='../'+paths[s.file];
+ code(s.code,s.lines);$('csrc').scrollTop=0;$('csrc').scrollLeft=0;
+ $('edit-action').textContent=changes[idx].action;$('locations').replaceChildren();
+ changes[idx].zones.forEach(([key,line,label])=>{const li=document.createElement('li');li.append(fileLink(key,paths[key].split('/').pop()+':'+line,line),document.createTextNode(' · '+label));$('locations').append(li);});
+ $('files').replaceChildren();s.files.forEach(key=>{const li=document.createElement('li');li.append(fileLink(key));$('files').append(li);});
+ $('eyebrow').textContent=(local?'Periférico mapeado':'Acceso en el SoC')+' · etapa '+(idx+1);
+ $('stitle').textContent=s.title;$('stext').textContent=s.text;$('action').textContent=s.action;$('caution').textContent=s.caution||'';
+ $('regs').replaceChildren();
+ for(const [key,text] of [['Registro',done?'DONE':'BUTTONS'],['Offset',done?'0x14':'0x10'],['Dirección',done?'0x00480014':'0x00480010'],['Dato',writing?'escritura de 0 ignorada':'0x00000001']]){const span=document.createElement('span'),b=document.createElement('b');b.textContent=key+' ';span.append(b,document.createTextNode(text));$('regs').append(span);}
+ $('map-buttons').classList.toggle('hl',!done);$('map-done').classList.toggle('hl',done);
+ $('count').textContent='Paso '+(idx+1)+' de '+scenes.length;$('bprev').disabled=idx===0;$('bnext').disabled=idx===scenes.length-1;
+ [...$('scenes').querySelectorAll('button')].forEach((e,i)=>e.setAttribute('aria-current',String(idx===i)));
+}
+function stop(){if(timer!==null)clearInterval(timer);timer=null;$('bplay').textContent='Reproducir';}
+function go(n){idx=Math.max(0,Math.min(scenes.length-1,n));render();}
+scenes.forEach((s,i)=>{const li=document.createElement('li'),bt=document.createElement('button');bt.type='button';bt.textContent=s.tab;bt.style.setProperty('--step-color',palette[i][0]);bt.addEventListener('click',()=>{stop();go(i);});li.append(bt);$('scenes').append(li);});
+$('bprev').addEventListener('click',()=>{stop();go(idx-1);});$('bnext').addEventListener('click',()=>{stop();go(idx+1);});$('bfirst').addEventListener('click',()=>{stop();go(0);});
+$('bplay').addEventListener('click',()=>{if(timer!==null){stop();return;}if(idx===scenes.length-1)go(0);$('bplay').textContent='Pausa';timer=setInterval(()=>{go(idx+1);if(idx===scenes.length-1)stop();},7000);});
+document.addEventListener('keydown',e=>{if(e.target.closest('button,a,pre,input,select,textarea'))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();stop();go(idx+(e.key==='ArrowRight'?1:-1));}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});render();
+})();
+</script></body></html>
