@@ -403,6 +403,7 @@ build_tang_nano_9k_ps2: $(COMM_OBJS) $(NANO9K_TOP).v $(NANO9K_CST)
 	"$(NANO9K_PACK)" -d $(NANO9K_FAMILY) -o $(NANO9K_BUILD_DIR)/$(NANO9K_TOP).fs $(NANO9K_BUILD_DIR)/$(NANO9K_TOP)_pnr.json
 
 configure_tang_nano_9k_ps2: build_tang_nano_9k_ps2
+
 	openFPGALoader --board tangnano9k --write-sram --bitstream $(NANO9K_BUILD_DIR)/$(NANO9K_TOP).fs
 
 EQ144_YOSYS ?= yosys
